@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -105,7 +106,7 @@ def tool_definitions(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in src.rglob("*.py") if "Tool(" in p.read_text(encoding="utf-8")) if src.is_dir() else []
 
 
-def check(root: Path) -> list[str]:
+def check(root: Path, store: str | None = None) -> list[str]:
     problems: list[str] = []
     try:
         record = rec.load(root)
@@ -116,6 +117,8 @@ def check(root: Path) -> list[str]:
         problems.append("campaign.json: pins nothing -- `spokes` has no {name, version, digest} entry, so the "
                         "record cannot say which code produced this study")
     problems += [f"pin: {p}" for p in rec.pin_problems(record)]
+    if store:
+        problems += [f"artifact: {p}" for p in rec.store_problems(record, store)]
     problems += [f"{f}: defines a Tool; a campaign implements no tool (that is a tool spoke)" for f in tool_definitions(root)]
     for nb in committed_notebooks(root):
         problems += [f"notebook: {p}" for p in notebook_problems(nb, rec.pins(record))]
@@ -133,6 +136,10 @@ def main(argv=None) -> int:
     sub = p.add_subparsers(dest="command", required=True)
     c = sub.add_parser("check", help="record, pins, no tools, notebooks, fingerprint")
     c.add_argument("root", nargs="?", default=".")
+    c.add_argument("--store", default=os.environ.get("TCAT_STORE"),
+                   help="resolve the artifacts the record names and check they were produced by "
+                        "the pinned toolchain. Without it that half is SKIPPED, and the summary "
+                        "says so rather than implying it passed.")
     q = sub.add_parser("pin", help="rewrite the record's pins from the installed toolchain")
     q.add_argument("root", nargs="?", default=".")
     i = sub.add_parser("init", help="start a campaign repository from the skeleton this standard ships (= tcat-spoke init --kind campaign)")
@@ -151,14 +158,18 @@ def main(argv=None) -> int:
                 print(f"  {pin['name']:20s} {pin.get('kind', 'tool'):8s} {pin['version']}+{pin['digest'][:8]}")
         print(f"pinned {sum(1 for x in rec.pins(record) if x.get('kind') != 'data')} identities into {rec.RECORD}")
         return 0
-    problems = check(root)
+    problems = check(root, store=getattr(args, "store", None))
     for line in problems:
         print(line, file=sys.stderr)
     if problems:
         print(f"tcat-campaign check: {len(problems)} problem(s)", file=sys.stderr)
         return 1
     n_nb = len(committed_notebooks(root))
-    print(f"{root.name}: record valid, {len(rec.pins(rec.load(root)))} pin(s) satisfied, {n_nb} committed notebook(s) clean")
+    resolved = (f"artifacts resolved against {args.store}" if getattr(args, "store", None)
+                else "ARTIFACT REFS NOT RESOLVED (no --store and no TCAT_STORE): whether this "
+                     "study's own refs were produced by the pinned toolchain is unchecked")
+    print(f"{root.name}: record valid, {len(rec.pins(rec.load(root)))} pin(s) satisfied, "
+          f"{n_nb} committed notebook(s) clean, {resolved}")
     return 0
 
 

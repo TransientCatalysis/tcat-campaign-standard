@@ -1,8 +1,8 @@
 # The campaign standard
 
-<!-- VERSION: 0.2.0 -->
+<!-- VERSION: 0.3.0 -->
 
-**Standards version:** 0.2.0 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
+**Standards version:** 0.3.0 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
 `tcat-data-standard` ≥ 0.5 (schema 0.3.0). Normative; `tcat_campaign` implements it and
 `tcat-campaign check` enforces what can be enforced.
 
@@ -85,7 +85,30 @@ has signed for is `working` and says so in its front matter; `reviewed` is where
 steward becomes answerable. Retiring a notebook removes it from the tree, not from history,
 and the campaign's README names the commit it is recoverable from.
 
-## 6. `tcat-campaign check`
+## 6. A campaign must be renderable
+
+A study that cannot be drawn from its own records is a study nobody can review. `tcat-diagram`
+(in the tool standard, because it also draws single artifacts and the declared pipeline) renders
+a campaign from the same records that prove it:
+
+```bash
+tcat-diagram --campaign campaign.json --store <store> -o study.drawio   # the study, from provenance
+tcat-diagram --check study.drawio --store <store>                       # does the picture still match?
+tcat-diagram --replay study.drawio --execute --store <store>            # does it still reconstruct?
+```
+
+Every block carries the full record as machine-readable attributes, each member is badged with the
+role the record gives it, and the record's pinned identities are drawn beside the lineage -- so the
+diagram also reports any artifact produced by code the record does not pin. **A rendered diagram is
+not committed**, deliberately: `--check` needs a store, CI has none, and a committed picture nobody
+can check is exactly the drawn-by-hand artifact this replaces. Generate it when a human needs it.
+
+The division of labour with section 7: `tcat-campaign check` asks whether the study's own record is
+true; `tcat-diagram` shows what the record describes. They read the same fields, which is why they
+can disagree -- and on 2026-09-09 they did, which is how a record pointing at superseded artifacts
+was found.
+
+## 7. `tcat-campaign check`
 
 Fails, by item, when: `campaign.json` is missing or invalid; it pins nothing; a pin is not the
 installed identity (or is pinned without a digest); a file under `src/` defines a `Tool`; a
@@ -95,7 +118,7 @@ identity other than the pin (it was executed against code the lockfile does not 
 fingerprint index is stale. Run it in
 CI after installing the pinned toolchain.
 
-## 7. Versioning
+## 8. Versioning
 
 This document's version is the package version. It moves when a rule here changes; the kit's
 behaviour is covered by the package's own tests. The dependency direction has no exceptions:

@@ -121,3 +121,55 @@ def test_a_notebook_executed_against_an_unpinned_identity_is_named(campaign, cap
     assert cli.main(["check", str(campaign)]) == 1
     err = capsys.readouterr().err
     assert "ran tcat-fit 0.1.0+e004efa9; the campaign pins 0.1.0+deadbeef" in err
+
+
+def _store_with(tmp_path, digest, aid="fit-x-2026-09-09-abc123", inputs=()):
+    """A real store holding one artifact whose record carries a given identity."""
+    from tcat_tool.sdk import provenance as prov
+    from tcat_tool.sdk.store import LocalStore
+
+    store = LocalStore(str(tmp_path / "store"), site="test")
+    with store.staging() as work:
+        (work / "payload.json").write_text("{}")
+        prov.write_record(prov.build_record(
+            artifact_id=aid, tool_name="tcat-fit", inputs=list(inputs), parameters={},
+            durability="durable", site=store.site, tool_version="0.1.0", spoke="tcat-fit",
+            source_digest=digest, git_sha_value="abc1234"), work)
+        store.put(work, aid, durability="durable")
+    return store, aid
+
+
+def test_an_artifact_the_record_names_must_have_been_produced_by_the_pinned_toolchain(tmp_path, capsys):
+    """The half pin_problems cannot see, and the one that was green while the
+    record pointed at superseded work (2026-09-09)."""
+    store, aid = _store_with(tmp_path, "deadbeef" + "0" * 56)
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "deadbeef"}])
+    record["artifacts"] = [{"ref": aid, "kind": "artifact", "role": "the fit"}]
+    assert rec.store_problems(record, store.root) == [], "the pinned identity must pass"
+
+    stale = {**record, "spokes": [{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}]}
+    problems = rec.store_problems(stale, store.root)
+    assert problems and "recorded 0.1.0+deadbeef" in problems[0] and "pins 0.1.0+9d8274df" in problems[0]
+
+
+def test_a_ref_that_is_not_in_the_store_is_named(tmp_path):
+    store, _ = _store_with(tmp_path, "deadbeef" + "0" * 56)
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "deadbeef"}])
+    record["artifacts"] = [{"ref": "fit-gone-2026-09-09-ffffff", "kind": "artifact", "role": "missing"}]
+    problems = rec.store_problems(record, store.root)
+    assert problems and "not in the store" in problems[0]
+
+
+def test_the_chain_is_walked_not_just_the_named_members(tmp_path):
+    """A study points at its results; the staleness showed up in what those rest on."""
+    store, parent = _store_with(tmp_path, "deadbeef" + "0" * 56, aid="conc-x-2026-09-09-aaa111")
+    _store_with(tmp_path, "9d8274df" + "0" * 56, aid="fit-y-2026-09-09-bbb222", inputs=[parent])
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
+    record["artifacts"] = [{"ref": "fit-y-2026-09-09-bbb222", "kind": "artifact", "role": "the fit"}]
+    problems = rec.store_problems(record, store.root)
+    assert problems and "conc-x-2026-09-09-aaa111" in problems[0] and "via fit-y" in problems[0]
+
+
+def test_without_a_store_the_summary_says_the_refs_were_not_resolved(campaign, capsys):
+    assert cli.main(["check", str(campaign)]) == 0
+    assert "ARTIFACT REFS NOT RESOLVED" in capsys.readouterr().out

@@ -104,3 +104,62 @@ def repin(record: dict) -> dict:
     fresh = current_pins(record)
     strings = [e for e in record.get("spokes", []) or [] if isinstance(e, str)]
     return {**record, "spokes": strings + fresh}
+
+
+def recorded_identity(tool: dict) -> str | None:
+    """`<version>+<digest8>` as an ARTIFACT recorded it, or None for a record from
+    before identities carried a digest (a manual deposit, or pre-contract-0.2.0)."""
+    version, digest = tool.get("version"), tool.get("source_digest")
+    return f"{version}+{digest[:8]}" if version and digest else None
+
+
+def store_problems(record: dict, store_root) -> list[str]:
+    """Every artifact the record names, and everything those rest on, checked
+    against the pins.
+
+    The half `pin_problems` cannot see. That one asks "is the installed toolchain
+    the pinned one?"; this asks "were the artifacts this study POINTS AT actually
+    produced by it?" -- and the two can disagree. They did on 2026-09-09: the
+    campaign's notebooks were re-executed on the pinned toolchain and passed,
+    while `campaign.json` still named the artifacts from the run before the
+    re-hash. `tcat-campaign check` was green and the study's own record pointed
+    at superseded work. `tcat-diagram --campaign` found it, because rendering the
+    lineage means resolving it.
+
+    Needs a store, so it is skipped when none is given -- and the caller SAYS it
+    was skipped rather than reporting a pass.
+    """
+    from tcat_tool.sdk.store import LocalStore
+
+    store = LocalStore(str(store_root))
+    tool_pins = [p for p in pins(record) if p.get("kind", "tool") == "tool" and p.get("digest")]
+    problems: list[str] = []
+    seen: set[str] = set()
+
+    def walk(aid: str, via: str) -> None:
+        if aid in seen:
+            return
+        seen.add(aid)
+        if not store.exists(aid):
+            problems.append(f"{aid}: named by the record but not in the store at {store.root}{via}")
+            return
+        tool = (store.provenance(aid) or {}).get("tool") or {}
+        have = recorded_identity(tool)
+        if have:
+            for pin in tool_pins:
+                if pin["name"] not in (tool.get("name"), tool.get("spoke")):
+                    continue
+                want = f"{pin.get('version')}+{pin['digest'][:8]}"
+                if have != want:
+                    problems.append(
+                        f"{aid}: {pin['name']} recorded {have}; the campaign pins {want}{via} -- "
+                        "re-run the study on the pinned toolchain and update the record's refs, or re-pin")
+        for src in (store.provenance(aid) or {}).get("inputs") or []:
+            walk(src, f" (via {aid})")
+
+    for member in record.get("artifacts", []) or []:
+        ref = str(member.get("ref", ""))
+        if member.get("kind") == "external" or "/" in ref:
+            continue
+        walk(ref, "")
+    return problems
