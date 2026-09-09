@@ -28,11 +28,11 @@ def _record(pins):
             "spokes": ["tcat-data-test", *pins]}
 
 
-def _executed_notebook(sha="abc1234"):
+def _executed_notebook(sha="abc1234", identity=IDENTITY):
     return json.dumps({"cells": [
         {"cell_type": "markdown", "id": "c0", "metadata": {}, "source": ["# Exhibit\n"]},
         {"cell_type": "code", "id": "c1", "metadata": {}, "execution_count": 1, "source": ["print(1)\n"],
-         "outputs": [{"output_type": "stream", "name": "stdout", "text": [f'git_sha     {sha}\n']}]}],
+         "outputs": [{"output_type": "stream", "name": "stdout", "text": [f'tool        tcat-fit   {identity}   (tcat-fit)\ngit_sha     {sha}\n']}]}],
         "metadata": {}, "nbformat": 4, "nbformat_minor": 5})
 
 
@@ -109,3 +109,15 @@ def test_a_library_pin_is_checked_against_the_installed_package(tmp_path, monkey
     assert rec.pin_problems(good) == []
     bad = _record([{"name": "tcat-lib", "kind": "library", "version": "0.3.0", "digest": "00000000"}])
     assert rec.pin_problems(bad) and "tcat-lib" in rec.pin_problems(bad)[0]
+
+
+def test_a_notebook_executed_against_an_unpinned_identity_is_named(campaign, capsys):
+    """The lockfile describes what PRODUCED the exhibits. A notebook printing tcat-fit
+    at one digest while the record pins another was run on other code -- found
+    the day the pins were introduced, when a source sweep moved six tool digests
+    after the notebooks had been executed."""
+    (campaign / "examples" / "exhibit.ipynb").write_text(_executed_notebook(identity="0.1.0+e004efa9"))
+    subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "y"], cwd=campaign, check=True)
+    assert cli.main(["check", str(campaign)]) == 1
+    err = capsys.readouterr().err
+    assert "ran tcat-fit 0.1.0+e004efa9; the campaign pins 0.1.0+deadbeef" in err

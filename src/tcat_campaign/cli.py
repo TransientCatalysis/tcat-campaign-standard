@@ -41,7 +41,29 @@ def notebook_shas(path: Path) -> list[str]:
     return found
 
 
-def notebook_problems(path: Path) -> list[str]:
+# `tool        tcat-calibrate   0.1.0+93d6d8b2   (tcat-calibrate-ms)`: the declared
+# name, the identity, and -- in parentheses -- the repository that implements it,
+# which is what a pin names. Either name matches a pin.
+IDENTITY_LINE = re.compile(r"\b(tcat-[a-z][a-z-]*)\s+(\d+\.\d+\.\d+\+[0-9a-f]{8})\b(?:\s+\((tcat-[a-z][a-z-]*)\))?")
+
+
+def notebook_identities(path: Path) -> dict[str, set[str]]:
+    """Tool identities a notebook's OUTPUTS record, by tool name -- what the exhibit
+    actually ran, as printed from the artifacts' provenance."""
+    nb = json.loads(path.read_text(encoding="utf-8"))
+    found: dict[str, set[str]] = {}
+    for cell in nb["cells"]:
+        for output in cell.get("outputs", []):
+            blob = "".join(output.get("text", []) or [])
+            blob += "".join((output.get("data", {}) or {}).get("text/plain", []) or [])
+            for name, identity, repo in IDENTITY_LINE.findall(blob):
+                found.setdefault(name, set()).add(identity)
+                if repo:
+                    found.setdefault(repo, set()).add(identity)
+    return found
+
+
+def notebook_problems(path: Path, pins: list[dict] | None = None) -> list[str]:
     nb = json.loads(path.read_text(encoding="utf-8"))
     code = [c for c in nb["cells"] if c["cell_type"] == "code"]
     problems = []
@@ -62,6 +84,17 @@ def notebook_problems(path: Path) -> list[str]:
     bad = sorted({s for s in shas if s in UNRECOVERABLE})
     if bad:
         problems.append(f"{path.name}: records git_sha {bad}; the code that produced it cannot be recovered")
+    # The exhibit must have been produced by the PINNED toolchain: a notebook that
+    # prints `tcat-fit 0.1.0+e004efa9` while the record pins 0.1.0+2d98973e was
+    # executed against other code than the lockfile names. Re-execute, or re-pin.
+    for pin in pins or []:
+        if pin.get("kind", "tool") != "tool" or not pin.get("digest"):
+            continue
+        want = f"{pin.get('version')}+{pin['digest'][:8]}"
+        for have in sorted(notebook_identities(path).get(pin["name"], ())):
+            if have != want:
+                problems.append(f"{path.name}: ran {pin['name']} {have}; the campaign pins {want} -- "
+                                "re-execute the notebook on the pinned toolchain, or re-pin")
     return problems
 
 
@@ -84,7 +117,7 @@ def check(root: Path) -> list[str]:
     problems += [f"pin: {p}" for p in rec.pin_problems(record)]
     problems += [f"{f}: defines a Tool; a campaign implements no tool (that is a tool spoke)" for f in tool_definitions(root)]
     for nb in committed_notebooks(root):
-        problems += [f"notebook: {p}" for p in notebook_problems(nb)]
+        problems += [f"notebook: {p}" for p in notebook_problems(nb, rec.pins(record))]
     if (Path(root) / ".tcat-fingerprint.json").exists():
         from tcat_data.spoke import check_fingerprint
         problems += [f"fingerprint: {f}" for f in check_fingerprint(Path(root))]

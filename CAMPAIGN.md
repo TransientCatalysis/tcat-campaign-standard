@@ -1,8 +1,8 @@
 # The campaign standard
 
-<!-- VERSION: 0.1.0 -->
+<!-- VERSION: 0.1.1 -->
 
-**Standards version:** 0.1.0 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
+**Standards version:** 0.1.1 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
 `tcat-data-standard` ≥ 0.5 (schema 0.3.0). Normative; `tcat_campaign` implements it and
 `tcat-campaign check` enforces what can be enforced.
 
@@ -89,7 +89,9 @@ and the campaign's README names the commit it is recoverable from.
 Fails, by item, when: `campaign.json` is missing or invalid; it pins nothing; a pin is not the
 installed identity (or is pinned without a digest); a file under `src/` defines a `Tool`; a
 committed notebook has un-run code cells, error outputs, an `@dirty` identity, no `git_sha` in
-its outputs, or a `git_sha` of `dirty`/`unknown`; the fingerprint index is stale. Run it in
+its outputs, or a `git_sha` of `dirty`/`unknown`; a committed notebook records a pinned tool at an
+identity other than the pin (it was executed against code the lockfile does not name); the
+fingerprint index is stale. Run it in
 CI after installing the pinned toolchain.
 
 ## 7. Versioning
