@@ -1,0 +1,22 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "tcat-campaign-standard: what a valid campaign is"
+abstract: >-
+  The third standard of the TransientCatalysis framework. Tools mint artifacts,
+  libraries compute, campaigns combine data spokes and tool spokes into science;
+  this package is the campaign's infrastructure -- the record as lockfile, the
+  notebook kit and claim register, and `tcat-campaign check`.
+type: software
+version: 0.1.0
+date-released: "2026-09-09"
+license: MIT
+repository-code: "https://github.com/TransientCatalysis/tcat-campaign-standard"
+keywords:
+  - catalysis
+  - transient kinetics
+  - reproducibility
+authors:
+  - family-names: Medford
+    given-names: Andrew J.
+    affiliation: Georgia Institute of Technology
+    orcid: "https://orcid.org/0000-0001-8311-9581"

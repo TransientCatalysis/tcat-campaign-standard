@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tcat-campaign-standard"
+version = "0.1.0"
+description = "What a valid campaign is: the record as lockfile, the notebook kit and claim register, and tcat-campaign check."
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [{ name = "A. J. Medford", email = "ajm@gatech.edu" }]
+# The other two standards. Dependency direction is one way: campaign -> tool ->
+# data, never back. Neither is on PyPI; install from git (CI shows the order).
+dependencies = [
+    "tcat-data-standard>=0.5",
+    "tcat-tool-standard>=0.5",
+]
+
+[project.optional-dependencies]
+notebook = ["nbformat", "nbclient", "ipykernel"]
+dev = ["pytest>=7", "nbformat", "nbclient", "ipykernel"]
+
+[project.scripts]
+tcat-campaign = "tcat_campaign.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/TransientCatalysis/tcat-campaign-standard"
+"Tool standard" = "https://github.com/TransientCatalysis/tcat-tool-standard"
+"Data standard" = "https://github.com/TransientCatalysis/tcat-data-standard"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

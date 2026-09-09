@@ -1,0 +1,106 @@
+"""The campaign record as manifest and lockfile.
+
+A campaign repository carries ONE `campaign.json` at its root: the `campaign`
+document of the data standard. Its `spokes` entries pin the identities the study
+ran with -- `name`, contract `version`, source `digest` -- so "which code produced
+this study" is answerable from the record, and `tcat-campaign check` fails when
+the installed toolchain is not the pinned one. The pin's `name` is the
+repository, which for a canonical tool implementation is also its command
+(`tcat-fit`, `tcat-calibrate-ms`); a library pin names its repository
+(`tcat-kinetics`) and is checked against the installed package.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+RECORD = "campaign.json"
+
+
+def load(root: Path) -> dict:
+    path = Path(root) / RECORD
+    if not path.exists():
+        raise FileNotFoundError(f"{path}: a campaign carries its record at the repository root")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def save(root: Path, record: dict) -> None:
+    (Path(root) / RECORD).write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def validation_problems(record: dict) -> list[str]:
+    from tcat_data import validate_campaign
+
+    report = validate_campaign(record)
+    return [] if report.ok else [str(e) for e in report.errors]
+
+
+def pins(record: dict) -> list[dict]:
+    """The object entries of `spokes`: what the campaign pins."""
+    return [e for e in record.get("spokes", []) or [] if isinstance(e, dict)]
+
+
+def tool_identity(command: str) -> str | None:
+    """`<command> --version` as `<version>+<digest8>`, or None when the command does
+    not answer in the contract's form (not installed, or pre-0.2.0)."""
+    from tcat_tool.tools.diagram import command_identity
+
+    return command_identity(command)
+
+
+def library_identity(package: str) -> str | None:
+    from tcat_data.spoke import normalised_source_digest, package_version
+    from tcat_tool.sdk.identity import package_dir
+
+    try:
+        where = package_dir(package)
+    except LookupError:
+        return None
+    return f"{package_version(where) or 'unknown'}+{normalised_source_digest(where)[0][:8]}"
+
+
+def installed_identity(pin: dict) -> str | None:
+    if pin.get("kind") == "library":
+        return library_identity(pin["name"].replace("-", "_"))
+    if pin.get("kind", "tool") == "tool":
+        return tool_identity(pin["name"])
+    return None  # a data spoke pins nothing checkable here
+
+
+def pin_problems(record: dict) -> list[str]:
+    """Every pin the installed toolchain does not satisfy, by name."""
+    problems = []
+    for pin in pins(record):
+        if pin.get("kind") == "data":
+            continue
+        want = f"{pin.get('version', '?')}+{(pin.get('digest') or '')[:8]}"
+        have = installed_identity(pin)
+        if have is None:
+            problems.append(f"{pin['name']}: pinned {want}, not installed (or does not answer --version)")
+        elif not pin.get("digest"):
+            problems.append(f"{pin['name']}: pinned without a digest; installed {have}. Run `tcat-campaign pin`.")
+        elif have.split("+")[0] != pin.get("version") or not have.split("+")[1].startswith(pin["digest"][:8]):
+            problems.append(f"{pin['name']}: pinned {want}, installed {have}")
+    return problems
+
+
+def current_pins(record: dict) -> list[dict]:
+    """The record's pins re-read from the installed toolchain (data spokes untouched)."""
+    out = []
+    for pin in pins(record):
+        if pin.get("kind") == "data":
+            out.append(pin); continue
+        have = installed_identity(pin)
+        if have is None:
+            raise LookupError(f"{pin['name']} is not installed; cannot pin it")
+        version, digest = have.split("+")
+        out.append({**pin, "version": version, "digest": digest})
+    return out
+
+
+def repin(record: dict) -> dict:
+    """The record with every tool and library pin set to the installed identity."""
+    fresh = current_pins(record)
+    strings = [e for e in record.get("spokes", []) or [] if isinstance(e, str)]
+    return {**record, "spokes": strings + fresh}
