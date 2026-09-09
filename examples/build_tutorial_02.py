@@ -112,11 +112,29 @@ for repo, names in sorted(by_repo.items()):
 nb.md("""
 Read the left column. Every tool with science in it — the fitter, the design
 criterion, the calibration chain, the ingest, the spec register, the report — is
-**its own repository**, named after the tool it implements, implementing exactly
-one declared tool. The tool standard implements three, and all three are
-**infrastructure**: `tcat-provenance` walks a chain, `tcat-store` inspects the
-cache, `tcat-diagram` draws what provenance already recorded. No chemistry, no
-fitting method, no sensor model.
+**its own repository**, named after the declared tool it implements. The tool
+standard implements three, and all three are **infrastructure**:
+`tcat-provenance` walks a chain, `tcat-store` inspects the cache,
+`tcat-diagram` draws what provenance already recorded. No chemistry, no fitting
+method, no sensor model.
+
+Read that as *one repository per implementation*, not one per method — the two
+come apart as soon as a project grows, and the difference is the whole answer to
+"where does the next thing go?":
+
+| A new… | goes in | example |
+|---|---|---|
+| **method**, same inputs and outputs | a **capability value** — a registry name, hashed into ids | `--param criterion=max-discrimination` beside `ds-optimal`, from one `tcat-design` |
+| **instrument or owner**, same interface | a **second implementation** of the same declared tool | `tcat-calibrate-ir` beside `tcat-calibrate-ms`; both implement `tcat-calibrate` |
+| **shared computation** | a **library** the tools import | `tcat-kinetics` under the fitter, the designer and the solver |
+| **interface** — different inputs or a different output kind | a **new declared tool** | `tcat-solve` emits a trajectory where `tcat-fit` emits a model |
+
+So the calibration tool does not become a monolith as IR, XAS and other MS
+benches arrive: each is a repository owned by whoever owns the bench, all
+implementing one interface, and a fit downstream consumes any of them without
+knowing which — while provenance records exactly which, because the
+implementations have different identities. `ARCHITECTURE.md`, "Growing: four
+levers, cheapest first", has the deciding questions and what each lever costs.
 
 That is enforced, not encouraged:
 """)
