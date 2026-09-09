@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tcat-campaign-standard"
-version = "0.1.1"
+version = "0.1.2"
 description = "What a valid campaign is: the record as lockfile, the notebook kit and claim register, and tcat-campaign check."
 readme = "README.md"
 requires-python = ">=3.11"

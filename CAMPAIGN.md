@@ -1,8 +1,8 @@
 # The campaign standard
 
-<!-- VERSION: 0.1.1 -->
+<!-- VERSION: 0.1.2 -->
 
-**Standards version:** 0.1.1 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
+**Standards version:** 0.1.2 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
 `tcat-data-standard` ≥ 0.5 (schema 0.3.0). Normative; `tcat_campaign` implements it and
 `tcat-campaign check` enforces what can be enforced.
 
@@ -71,8 +71,9 @@ the rules structural rather than remembered:
   the document's current size; a campaign's tests assert that.
 * **Every number the prose asserts is a claim.** `ClaimRegister.claim(what, value, lo, hi)`;
   the last cell calls `check_claims()` and the notebook FAILS on drift. Bands come from the
-  executed value, prose is written to match, a caveat whose defect is fixed is deleted, and a
-  claim that bands its own value is refused.
+  executed value, prose is written to match, a caveat whose defect is fixed is deleted. A
+  literal exact band is a real claim; a band computed from its own value is vacuous, and a
+  campaign's tests scan its builders for that shape.
 * **A failed execution writes `<stem>.failed.ipynb`** beside the target and re-raises, so a
   half-hour run's outputs are inspectable.
 

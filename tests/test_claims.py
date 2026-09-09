@@ -15,7 +15,11 @@ def test_matching_claims_report_their_count(capsys):
     assert "all 2 prose claims match" in capsys.readouterr().out
 
 
-def test_a_claim_that_bands_its_own_value_is_refused():
-    r = ClaimRegister()
-    with pytest.raises(ValueError, match="bands its own value"):
-        r.claim("vacuous", 7, 7, 7)
+def test_a_literal_exact_band_is_a_real_claim(capsys):
+    """claim("runs ingested", n, 3, 3) fails the day n is not 3. A runtime refusal of
+    [v, v] bands broke four correct notebooks; the vacuous form -- a band computed
+    from the value -- is indistinguishable at run time and is a source-scan matter."""
+    r = ClaimRegister(); r.claim("runs ingested", 3, 3, 3); r.check_claims()
+    r2 = ClaimRegister(); r2.claim("runs ingested", 4, 3, 3)
+    with pytest.raises(AssertionError):
+        r2.check_claims()

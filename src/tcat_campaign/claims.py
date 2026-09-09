@@ -8,7 +8,7 @@ markdown cell cannot compute, so every RESULT the prose states is registered wit
 
 The band is set from the executed value and the prose written to match it, never
 the reverse; a caveat whose defect is fixed is deleted, not re-banded; and a band
-that is the value itself cannot fail and is refused.
+computed from the value it bands cannot fail -- a campaign's tests scan its builders for that.
 """
 
 from __future__ import annotations
@@ -20,10 +20,14 @@ class ClaimRegister:
 
     def claim(self, what: str, value, lo, hi) -> None:
         """Register a number the prose asserts; `check_claims` re-tests it."""
+        # A LITERAL exact band -- claim("runs ingested", n, 3, 3) -- is a real check:
+        # it fails the day n is not 3. The vacuous form is a band computed FROM
+        # the value, claim(x, len(v), len(v), len(v)), and at run time the two are
+        # indistinguishable (both arrive as 3.0 == 3.0 == 3.0). Only a scan of the
+        # builder's source can tell them apart, so that check belongs in a
+        # campaign's tests (tcat-campaign-coox has one), not here. A runtime
+        # refusal here broke four correct notebooks on 2026-09-09.
         value = float(value)
-        if float(lo) == float(hi) == value and lo == hi:
-            # `claim(x, v, v, v)` cannot fail: it bands the value with itself.
-            raise ValueError(f"claim {what!r} bands its own value {value}; give a real band")
         self.claims.append({"claim": what, "computed": value, "band": f"[{lo}, {hi}]",
                             "ok": bool(float(lo) <= value <= float(hi))})
 
