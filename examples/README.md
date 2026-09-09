@@ -8,7 +8,7 @@ about twenty minutes each; part 4 is a reading guide to the first campaign.
 |---|---|---|
 | 1 | [`tutorial_01_the_pipeline.ipynb`](tutorial_01_the_pipeline.ipynb) | what the pipeline does: derived ids, identity from the source, provenance back to raw, staleness as a query |
 | 2 | [`tutorial_02_the_shape.ipynb`](tutorial_02_the_shape.ipynb) | why it is shaped like this: three standards, four kinds of repository, what gets hashed, the five state fields |
-| 3 | [`tutorial_03_make_a_spoke.ipynb`](tutorial_03_make_a_spoke.ipynb) | make a data spoke, a tool spoke and a campaign — one command each |
+| 3 | [`tutorial_03_make_a_spoke.ipynb`](tutorial_03_make_a_spoke.ipynb) | make a data spoke, a tool spoke and a campaign — one command each, **or §4: hand the whole job to a coding agent and type no code at all** |
 | 4 | [`tutorial_04_the_real_thing.md`](tutorial_04_the_real_thing.md) | the same pipeline on 26 real PSU runs, in `tcat-campaign-coox` |
 
 They live here, in the campaign standard, because this is the top of the stack:

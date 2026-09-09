@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from tcat_campaign.notebook import Notebook
 
-nb = Notebook(__file__, "tutorial_03_make_a_spoke.ipynb", min_cells=26, min_markdown=13)
+nb = Notebook(__file__, "tutorial_03_make_a_spoke.ipynb", min_cells=32, min_markdown=19)
 
 nb.md("""
 # How this works, part 3: make one of each
@@ -36,6 +36,14 @@ standard says it should be — a skeleton kept apart from its standard drifts, a
 one shipped inside it cannot.
 
 We make all three here in a temporary directory so you can watch.
+
+> **Two routes, and the second one is not a lesser one.** You can read the commands
+> below and run them yourself, or you can hand the whole job to a coding agent and
+> never type a line of code. **[Section 4](#agentic) is written for the second
+> reader** — someone who skimmed parts 1 and 2 in a browser, wants a spoke today,
+> and does not know how git works. It assumes nothing. The sections before it are
+> still worth a skim, because they show you what the agent's output should look
+> like, which is what makes it checkable.
 """)
 
 nb.code("""
@@ -306,6 +314,153 @@ print("cleaned up", scratch)
 # ======================================================================
 nb.md("""
 ---
+<a id="agentic"></a>
+## 4. Doing all of this without typing any of it
+
+**You do not need to know git, or Python, or these commands.** You need to be able
+to tell whether the work is right — and that is the one thing this framework is
+built to make possible without reading code. Three commands answer it, they answer
+it the same way for you as for CI, and *they*, not an agent's summary, are the truth:
+
+| | says |
+|---|---|
+| `tcat-spoke check .` | the manifest is valid, nothing is left as a placeholder, CODEOWNERS matches the stewards |
+| `tcat-validate all .` | every record in the repository is a valid record |
+| a green tick on GitHub | the same two, run by a machine that has no stake in the answer |
+
+So the deal with a coding agent is simple: **it does the typing, you ask for the
+checks.** That is not a workaround for not knowing git — it is the same deal the
+people who wrote this framework work under, which is why the checks exist.
+""")
+
+nb.md("""
+### Before you start
+
+Four things, and only the third needs you specifically.
+
+1. **A coding agent in a terminal** — Claude Code, Codex CLI, Antigravity, Cursor's
+   agent, any of them. Nothing here is specific to one. Open it in a folder where
+   you keep work; the agent will make a new directory inside it.
+2. **Python 3.11 or newer.** If you are not sure, ask the agent: *"do I have
+   Python 3.11 or newer? if not, install it."*
+3. **A GitHub account, in the `TransientCatalysis` organisation** (ask the PI to add
+   you), **and the `gh` command signed in as you.** Run this one yourself:
+
+   ```
+   gh auth login
+   ```
+
+   Choose *GitHub.com* → *HTTPS* → *login with a web browser*, and paste the code it
+   shows you. **This is the only step an agent cannot do for you**, because it is
+   your identity, not the machine's. Everything after it, it can.
+4. **Optional but worth having to hand:** your ORCID, and the name and GitHub handle
+   of whoever owns the instrument your data comes from.
+""")
+
+nb.md("""
+### The first thing to say
+
+Paste something like this. Fill in the square brackets; leave the rest.
+
+> I work at a lab in the TransientCatalysis collaboration and I have never used git.
+> I want to publish measurements from my instrument as a **data spoke**.
+>
+> Please install the three standards from GitHub, then run
+> `tcat-spoke init --kind data` to create one in a new folder called `[my-lab-data]`.
+>
+> My details: **[Ada Lovelace]**, **[Example University]**, GitHub **[@alovelace]**,
+> ORCID **[0000-0002-1825-0097]**. I am the data steward. **[Rob]** (**[@robh]**)
+> owns the instrument. Set maturity to `sandbox`.
+>
+> Show me each command you run and its output, and explain in one sentence what each
+> one did. Do not summarise instead of showing.
+
+That is the whole of it. `tcat-spoke init --kind data` writes the skeleton, the
+manifest, the CITATION file and a `CODEOWNERS` that turns *"[Rob] reviews calibration
+changes"* into a rule GitHub enforces — and the agent can answer its questions from
+what you just told it.
+
+**For a tool spoke** say `--kind tool` instead, and describe the method you want to
+publish. **For a campaign** say `tcat-campaign init`, and name the data and the tools
+it will combine.
+""")
+
+nb.md("""
+### Four things worth saying to any agent
+
+These are not politeness. Each one is a failure this project has actually had.
+
+1. **"Show me the command and its output."** Every guarantee here is something a
+   command prints. A paraphrase is not checkable, and an agent that has quietly
+   skipped a step will summarise it as done.
+2. **"Run the check."** If you see *"that should work"* or *"this is probably fine"*,
+   that is the sentence to distrust — reply *"run `tcat-spoke check .` and paste what
+   it says."* A check that was not run is worse than a check that failed, because a
+   failure at least tells you where you are.
+3. **"Leave `raw/` alone."** Raw instrument files are the record. Converting,
+   renaming or "tidying" them destroys the thing everything else is derived from;
+   conversion happens at ingest, into a new file, with a checksum.
+4. **"Say `sandbox`."** For maturity, when you are starting. It means *this may be
+   rewritten and nothing should depend on it yet* — which is true, costs nothing
+   later, and is worth more than a claim you have not earned.
+""")
+
+nb.md("""
+### A conversation that gets you to a published spoke
+
+Six exchanges. Nothing in the left column is code.
+
+| You say | What should come back | You know it worked when |
+|---|---|---|
+| *"Install the three standards and tell me which versions you got."* | three `pip install` lines from GitHub | it reports a version for each, and `tcat-spoke --help` runs |
+| *"Make me a data spoke called `my-lab-data`, here are my details…"* | `tcat-spoke init --kind data my-lab-data` | it lists the files it created, including `.tcat-spoke.json` and `.github/CODEOWNERS` |
+| *"Explain what it made, one line per file."* | prose, no commands | you can say what each folder is for |
+| *"Here is a CSV from the instrument — add it as a dataset."* (drag the file in) | a new document under `manifests/`, with a checksum it computed | `tcat-validate all .` prints PASS |
+| *"Check everything."* | `tcat-spoke check .` and `tcat-validate all .` | both pass, and it shows you the output |
+| *"Put it on GitHub in the TransientCatalysis org, private."* | `gh repo create … --private --source . --push` | it hands you a URL that opens |
+
+Then: **"is CI green?"** The agent can read the run — `gh run view --log-failed` —
+and, more usefully, explain what a red one means. A red build is not a
+disaster and usually is not your fault; it is the system telling you something
+specific, and *"paste the error and explain it to me in plain language"* is a
+reasonable next message.
+""")
+
+nb.md("""
+### What the agent cannot do for you
+
+Worth knowing up front, because these are the points where a confident-sounding
+answer should not be taken at face value:
+
+- **Authenticate as you.** `gh auth login` is yours (see prerequisites).
+- **Decide who the stewards are.** That block becomes a GitHub permission; a typo is
+  a real wrong permission, and only you know who actually owns the instrument.
+- **Make a maturity claim.** `reviewed` means *a named human is answerable for this*.
+  An agent cannot be answerable, so it cannot make that claim on your behalf — and
+  the validator will refuse a `reviewed` record that names nobody resolvable.
+- **Know whether your numbers are right.** It can tell you the pipeline ran; it
+  cannot tell you the instrument was working.
+
+### Say that an agent did it
+
+The framework has a field for this and it is not a confession. `autonomy_level`
+(`A0`–`A5`, from the TRACE-AI checklist) records **how the work was produced**;
+`maturity` records **how much weight anyone should put on it**. They are independent
+on purpose — part 2 laboured this point — so *"an agent produced it"* and *"a human
+is answerable for it"* are two different statements, and a record can honestly carry
+both. Ask the agent to set `autonomy_level` truthfully. Agent-generated work is
+welcome here; agent-generated work that looks hand-checked is not.
+
+### When you get stuck
+
+Open an issue on the repository, and paste what you saw. **A confusing error message
+is a bug in the tooling, not a gap in your knowledge** — and it is the single most
+useful thing you can report, because everyone who wrote this has been reading it for
+months and can no longer see what is missing from it.
+""")
+
+nb.md("""
+---
 ## What you just saw
 
 | | |
@@ -318,6 +473,12 @@ nb.md("""
 | **Warnings never fail** | but a maturity claim has to account for them |
 
 ## Now make your own
+
+**By chat:** open a coding agent and paste the message from
+[section 4](#agentic). That route is complete — it ends at a repository on GitHub
+with green CI, and you will not type a line of code.
+
+**By hand**, if you prefer:
 
 ```bash
 pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git"
