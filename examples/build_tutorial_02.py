@@ -60,6 +60,26 @@ nb.md("""
 ---
 ## 1. Three standards, and none holds what it defines
 
+```
+       tcat-data-standard                          tcat-tool-standard
+         a valid RECORD                               a valid TOOL
+                │                                           │
+                ▼                                           ▼
+           data spokes                                 tool spokes
+       your measurements,                             your methods,
+         any granularity                              one CLI each
+                │                                           │
+                └───────────────► campaigns ◄───────────────┘
+                           data × tools → science
+                       campaign.json pins what it ran
+```
+
+Two mirrored halves. **The top is the part that must not move; the bottom is the part that is
+yours; campaigns are where they meet** — and that join is what decouples methods from science,
+because a method is written once and reused, while a study records which methods it combined
+with which data. The same drawing is on the org's front page and in
+`tcat-tool-standard/ARCHITECTURE.md`, which keeps a detailed version beside it.
+
 There are three standard repositories, and they are deliberately symmetric:
 
 | | Defines | Where the thing itself lives |
