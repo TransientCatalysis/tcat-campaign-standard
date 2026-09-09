@@ -1,0 +1,42 @@
+"""Author `01_example.ipynb` from source, then execute it. EDIT THIS FILE, never the .ipynb.
+
+    python examples/build_01_example.py --store ~/tcat-stores/<slug>   # author, guard, execute
+    python examples/build_01_example.py --no-execute                    # author only -> a .draft.ipynb
+
+The kit refuses to execute while any installed tcat package is uncommitted, and
+refuses to write the exhibit if the toolchain moved mid-run. Every number the
+prose asserts goes through `S.claim(...)`, and the last cell fails the notebook
+on drift. Set the census floors to THIS document's size once it is written.
+"""
+from __future__ import annotations
+
+from tcat_campaign.notebook import Notebook
+
+nb = Notebook(__file__, "01_example.ipynb", min_cells=4, min_markdown=2)
+
+nb.md("""
+# REPLACE -- the question this notebook answers
+
+Maturity: **sandbox**. State the reactor model, the data, and what may and may not be quoted.
+""")
+
+nb.code("""
+from tcat_campaign_example.session import Session
+S = Session()
+print(f"store: {S.store}")
+""")
+
+nb.md("""
+## What was measured
+
+Every number below is registered as a claim and re-checked in the last cell.
+""")
+
+nb.code("""
+value = 1.0                      # REPLACE with a result read from an artifact
+S.claim("the example value", value, 0.5, 1.5)
+S.check_claims()
+""")
+
+if __name__ == "__main__":
+    nb.main()

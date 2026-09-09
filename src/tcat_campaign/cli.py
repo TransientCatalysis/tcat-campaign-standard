@@ -1,9 +1,10 @@
-"""`tcat-campaign check` and `tcat-campaign pin`.
+"""`tcat-campaign check`, `tcat-campaign pin` and `tcat-campaign init`.
 
 check   the record exists and validates; every pin is the installed identity; the
         repository implements no tool; every committed notebook ran to completion
         and records a recoverable git_sha; the fingerprint index (if any) is current.
 pin     rewrite the record's tool and library pins from the installed toolchain.
+init    start a campaign repository from the skeleton this standard ships.
 """
 
 from __future__ import annotations
@@ -134,7 +135,13 @@ def main(argv=None) -> int:
     c.add_argument("root", nargs="?", default=".")
     q = sub.add_parser("pin", help="rewrite the record's pins from the installed toolchain")
     q.add_argument("root", nargs="?", default=".")
+    i = sub.add_parser("init", help="start a campaign repository from the skeleton this standard ships (= tcat-spoke init --kind campaign)")
+    i.add_argument("root")
+    i.add_argument("--answers", help="a JSON file of answers, so an agent can drive this")
     args = p.parse_args(argv)
+    if args.command == "init":
+        from tcat_data.spoke_cli import main as spoke_main
+        return spoke_main(["init", args.root, "--kind", "campaign"] + (["--answers", args.answers] if args.answers else []))
     root = Path(args.root).resolve()
     if args.command == "pin":
         record = rec.repin(rec.load(root))

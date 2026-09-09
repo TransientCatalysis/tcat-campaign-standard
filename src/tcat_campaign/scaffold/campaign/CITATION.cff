@@ -1,0 +1,24 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "REPLACE -- a campaign of the TransientCatalysis collaboration"
+abstract: >-
+  REPLACE. What this study asks, which data spokes and tool spokes it combines.
+type: software
+version: 0.1.0
+date-released: "REPLACE-YYYY-MM-DD"
+license: MIT
+repository-code: "https://github.com/TransientCatalysis/REPLACE"
+keywords:
+  - catalysis
+  - transient kinetics
+authors:
+  - family-names: REPLACE
+    given-names: REPLACE
+    affiliation: REPLACE
+    orcid: "https://orcid.org/REPLACE"
+references:
+  - type: software
+    title: "tcat-campaign-standard"
+    version: "0.1.0"
+    repository-code: "https://github.com/TransientCatalysis/tcat-campaign-standard"
+    notes: "The campaign standard this repository conforms to."

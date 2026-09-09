@@ -1,8 +1,8 @@
 # The campaign standard
 
-<!-- VERSION: 0.1.2 -->
+<!-- VERSION: 0.2.0 -->
 
-**Standards version:** 0.1.2 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
+**Standards version:** 0.2.0 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
 `tcat-data-standard` ≥ 0.5 (schema 0.3.0). Normative; `tcat_campaign` implements it and
 `tcat-campaign check` enforces what can be enforced.
 
@@ -15,7 +15,7 @@ records what came out. It defines no `Tool`. If a campaign finds itself writing 
 sensor model or a design criterion, that code is a tool spoke (`tcat-tool-standard/CONTRACT.md`)
 or a library, and the campaign depends on it.
 
-The first campaign is `tcat-campaign-coox`; the template is `tcat-campaign-template`.
+The first campaign is `tcat-campaign-coox`. A new one starts with `tcat-campaign init <dir>` (= `tcat-spoke init --kind campaign`), which materialises the skeleton this standard ships; the four tutorials in `examples/` walk a newcomer through the whole stack.
 
 ## 2. The record is the manifest, and the lockfile
 

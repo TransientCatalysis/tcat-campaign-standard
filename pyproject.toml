@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tcat-campaign-standard"
-version = "0.1.2"
+version = "0.2.0"
 description = "What a valid campaign is: the record as lockfile, the notebook kit and claim register, and tcat-campaign check."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -28,6 +28,9 @@ tcat-campaign = "tcat_campaign.cli:main"
 Homepage = "https://github.com/TransientCatalysis/tcat-campaign-standard"
 "Tool standard" = "https://github.com/TransientCatalysis/tcat-tool-standard"
 "Data standard" = "https://github.com/TransientCatalysis/tcat-data-standard"
+
+[tool.setuptools.package-data]
+tcat_campaign = ["scaffold/**/*", "scaffold/**/*.*"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
