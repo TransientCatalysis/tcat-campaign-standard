@@ -118,7 +118,7 @@ def check(root: Path, store: str | None = None) -> list[str]:
                         "record cannot say which code produced this study")
     problems += [f"pin: {p}" for p in rec.pin_problems(record)]
     if store:
-        problems += [f"artifact: {p}" for p in rec.store_problems(record, store)]
+        problems += [f"artifact: {p}" for p in rec.store_problems_at(record, store)]
     problems += [f"{f}: defines a Tool; a campaign implements no tool (that is a tool spoke)" for f in tool_definitions(root)]
     for nb in committed_notebooks(root):
         problems += [f"notebook: {p}" for p in notebook_problems(nb, rec.pins(record))]

@@ -113,7 +113,18 @@ def recorded_identity(tool: dict) -> str | None:
     return f"{version}+{digest[:8]}" if version and digest else None
 
 
-def store_problems(record: dict, store_root) -> list[str]:
+def store_problems_at(record: dict, store_root) -> list[str]:
+    """`store_problems` against a LocalStore rooted at `store_root`.
+
+    The convenience form, for a caller who has a path rather than a store -- which
+    is every caller today, since `--store` is a directory.
+    """
+    from tcat_tool.sdk.store import LocalStore
+
+    return store_problems(record, LocalStore(str(store_root)))
+
+
+def store_problems(record: dict, store) -> list[str]:
     """Every artifact the record names, and everything those rest on, checked
     against the pins.
 
@@ -128,10 +139,15 @@ def store_problems(record: dict, store_root) -> list[str]:
 
     Needs a store, so it is skipped when none is given -- and the caller SAYS it
     was skipped rather than reporting a pass.
-    """
-    from tcat_tool.sdk.store import LocalStore
 
-    store = LocalStore(str(store_root))
+    Takes an `ArtifactStore`, not a path, and reads provenance through
+    `stat(aid).provenance` rather than `LocalStore.provenance()`. Both matter: the
+    concrete import was the one place in the tree where a second store backend
+    would not have dropped in, and `local.py` marks `provenance()` among the
+    methods "nothing that takes an ArtifactStore may call". `ArtifactMeta` has
+    carried the record all along, so this needs no growth of a Protocol whose own
+    docstring asks callers to resist adding to it.
+    """
     tool_pins = [p for p in pins(record) if p.get("kind", "tool") == "tool" and p.get("digest")]
     problems: list[str] = []
     seen: set[str] = set()
@@ -141,9 +157,10 @@ def store_problems(record: dict, store_root) -> list[str]:
             return
         seen.add(aid)
         if not store.exists(aid):
-            problems.append(f"{aid}: named by the record but not in the store at {store.root}{via}")
+            problems.append(f"{aid}: named by the record but not in {store!r}{via}")
             return
-        tool = (store.provenance(aid) or {}).get("tool") or {}
+        provenance = store.stat(aid).provenance or {}
+        tool = provenance.get("tool") or {}
         have = recorded_identity(tool)
         if have:
             for pin in tool_pins:
@@ -154,7 +171,7 @@ def store_problems(record: dict, store_root) -> list[str]:
                     problems.append(
                         f"{aid}: {pin['name']} recorded {have}; the campaign pins {want}{via} -- "
                         "re-run the study on the pinned toolchain and update the record's refs, or re-pin")
-        for src in (store.provenance(aid) or {}).get("inputs") or []:
+        for src in provenance.get("inputs") or []:
             walk(src, f" (via {aid})")
 
     for member in record.get("artifacts", []) or []:

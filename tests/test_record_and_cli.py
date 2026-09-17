@@ -145,10 +145,10 @@ def test_an_artifact_the_record_names_must_have_been_produced_by_the_pinned_tool
     store, aid = _store_with(tmp_path, "deadbeef" + "0" * 56)
     record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "deadbeef"}])
     record["artifacts"] = [{"ref": aid, "kind": "artifact", "role": "the fit"}]
-    assert rec.store_problems(record, store.root) == [], "the pinned identity must pass"
+    assert rec.store_problems(record, store) == [], "the pinned identity must pass"
 
     stale = {**record, "spokes": [{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}]}
-    problems = rec.store_problems(stale, store.root)
+    problems = rec.store_problems(stale, store)
     assert problems and "recorded 0.1.0+deadbeef" in problems[0] and "pins 0.1.0+9d8274df" in problems[0]
 
 
@@ -156,8 +156,8 @@ def test_a_ref_that_is_not_in_the_store_is_named(tmp_path):
     store, _ = _store_with(tmp_path, "deadbeef" + "0" * 56)
     record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "deadbeef"}])
     record["artifacts"] = [{"ref": "fit-gone-2026-09-09-ffffff", "kind": "artifact", "role": "missing"}]
-    problems = rec.store_problems(record, store.root)
-    assert problems and "not in the store" in problems[0]
+    problems = rec.store_problems(record, store)
+    assert problems and "not in LocalStore(" in problems[0]
 
 
 def test_the_chain_is_walked_not_just_the_named_members(tmp_path):
@@ -166,10 +166,84 @@ def test_the_chain_is_walked_not_just_the_named_members(tmp_path):
     _store_with(tmp_path, "9d8274df" + "0" * 56, aid="fit-y-2026-09-09-bbb222", inputs=[parent])
     record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
     record["artifacts"] = [{"ref": "fit-y-2026-09-09-bbb222", "kind": "artifact", "role": "the fit"}]
-    problems = rec.store_problems(record, store.root)
+    problems = rec.store_problems(record, store)
     assert problems and "conc-x-2026-09-09-aaa111" in problems[0] and "via fit-y" in problems[0]
 
 
 def test_without_a_store_the_summary_says_the_refs_were_not_resolved(campaign, capsys):
     assert cli.main(["check", str(campaign)]) == 0
     assert "ARTIFACT REFS NOT RESOLVED" in capsys.readouterr().out
+
+
+def test_store_problems_works_against_a_store_that_is_not_the_local_one():
+    """The reason the concrete `LocalStore` import had to go.
+
+    A campaign checked against a remote or staged tier must behave identically,
+    and until 2026-09-17 this function imported `LocalStore` by name and called
+    `store.provenance()` / `store.root`, neither of which is on the Protocol --
+    `local.py` lists `provenance` among the methods "nothing that takes an
+    ArtifactStore may call". This fake implements the four Protocol methods and
+    nothing else, so it fails if that ever creeps back.
+    """
+    from tcat_tool.sdk.store import ArtifactMeta
+
+    class FourMethodStore:
+        def __init__(self, records):
+            self._records = records
+
+        def __repr__(self):
+            return "FourMethodStore(<in-memory>)"
+
+        def exists(self, artifact_id):
+            return artifact_id in self._records
+
+        def get(self, artifact_id):
+            raise AssertionError("store_problems must not materialise bytes to check pins")
+
+        def put(self, path, artifact_id, *, durability):
+            raise AssertionError("store_problems must not write")
+
+        def stat(self, artifact_id):
+            return ArtifactMeta(artifact_id=artifact_id, size_bytes=0, n_files=0,
+                                sites=["fake"], provenance=self._records[artifact_id])
+
+    aid = "fit-y-2026-09-09-bbb222"
+    store = FourMethodStore({aid: {
+        "tool": {"name": "tcat-fit", "version": "0.1.0", "source_digest": "9d8274df" + "0" * 56},
+        "inputs": [],
+    }})
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
+    record["artifacts"] = [{"ref": aid, "kind": "artifact", "role": "the fit"}]
+    assert rec.store_problems(record, store) == []
+
+    stale = {**record, "spokes": [{"name": "tcat-fit", "kind": "tool",
+                                   "version": "0.1.0", "digest": "deadbeef"}]}
+    problems = rec.store_problems(stale, store)
+    assert problems and "recorded 0.1.0+9d8274df" in problems[0]
+
+
+def test_a_missing_artifact_names_the_store_it_was_not_in():
+    """`{store!r}` rather than `{store.root}`: a LocalStore prints its root, and a
+    future tier prints whatever identifies it, without this function knowing."""
+    from tcat_tool.sdk.store import ArtifactMeta
+
+    class EmptyStore:
+        def __repr__(self):
+            return "EmptyStore(site='somewhere-else')"
+
+        def exists(self, artifact_id):
+            return False
+
+        def get(self, artifact_id):
+            raise KeyError(artifact_id)
+
+        def put(self, path, artifact_id, *, durability):
+            raise AssertionError
+
+        def stat(self, artifact_id):
+            raise KeyError(artifact_id)
+
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "deadbeef"}])
+    record["artifacts"] = [{"ref": "fit-gone-2026-09-09-ffffff", "kind": "artifact", "role": "missing"}]
+    problems = rec.store_problems(record, EmptyStore())
+    assert problems and "EmptyStore(site='somewhere-else')" in problems[0]
