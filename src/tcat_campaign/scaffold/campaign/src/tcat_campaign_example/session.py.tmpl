@@ -26,7 +26,10 @@ def params(**kv) -> list[str]:
 class Session(ClaimRegister):
     def __init__(self, store=None):
         super().__init__()
-        self.store = Path(store or os.environ.get("TCAT_STORE", "/tmp/tcat-campaign-example"))
+        # Not /tmp: on a shared machine that directory is shared, and a store
+        # is written to by whatever this session runs.
+        self.store = Path(store or os.environ.get("TCAT_STORE")
+                          or Path.home() / "tcat-stores" / "campaign-example")
         self.store.mkdir(parents=True, exist_ok=True)
 
     def run(self, *argv) -> str:
