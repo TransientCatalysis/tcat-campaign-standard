@@ -393,7 +393,10 @@ class Notebook:
 
     def main(self, argv=None) -> None:
         parser = argparse.ArgumentParser(description="build one notebook")
-        parser.add_argument("--store", default=os.environ.get("TCAT_STORE", "/tmp/tcat-notebook"))
+        # Not /tmp: shared between users on a cluster, and a store is written
+        # to by whatever the notebook runs.
+        parser.add_argument("--store", default=os.environ.get("TCAT_STORE")
+                            or str(Path.home() / "tcat-stores" / "notebook"))
         parser.add_argument("--no-execute", action="store_true")
         parser.add_argument("--timeout", type=int, default=7200)
         args = parser.parse_args(argv)
