@@ -123,7 +123,7 @@ def test_a_notebook_executed_against_an_unpinned_identity_is_named(campaign, cap
     assert "ran tcat-fit 0.1.0+e004efa9; the campaign pins 0.1.0+deadbeef" in err
 
 
-def _store_with(tmp_path, digest, aid="fit-x-2026-09-09-abc123", inputs=()):
+def _store_with(tmp_path, digest, aid="fit-x-2026-09-09-abc123", inputs=(), tool="tcat-fit"):
     """A real store holding one artifact whose record carries a given identity."""
     from tcat_tool.sdk import provenance as prov
     from tcat_tool.sdk.store import LocalStore
@@ -132,8 +132,8 @@ def _store_with(tmp_path, digest, aid="fit-x-2026-09-09-abc123", inputs=()):
     with store.staging() as work:
         (work / "payload.json").write_text("{}")
         prov.write_record(prov.build_record(
-            artifact_id=aid, tool_name="tcat-fit", inputs=list(inputs), parameters={},
-            durability="durable", site=store.site, tool_version="0.1.0", spoke="tcat-fit",
+            artifact_id=aid, tool_name=tool, inputs=list(inputs), parameters={},
+            durability="durable", site=store.site, tool_version="0.1.0", spoke=tool,
             source_digest=digest, git_sha_value="abc1234"), work)
         store.put(work, aid, durability="durable")
     return store, aid
@@ -162,12 +162,48 @@ def test_a_ref_that_is_not_in_the_store_is_named(tmp_path):
 
 def test_the_chain_is_walked_not_just_the_named_members(tmp_path):
     """A study points at its results; the staleness showed up in what those rest on."""
-    store, parent = _store_with(tmp_path, "deadbeef" + "0" * 56, aid="conc-x-2026-09-09-aaa111")
+    store, parent = _store_with(tmp_path, "deadbeef" + "0" * 56, aid="conc-x-2026-09-09-aaa111",
+                                tool="tcat-calibrate")
     _store_with(tmp_path, "9d8274df" + "0" * 56, aid="fit-y-2026-09-09-bbb222", inputs=[parent])
-    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"},
+                      {"name": "tcat-calibrate", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
     record["artifacts"] = [{"ref": "fit-y-2026-09-09-bbb222", "kind": "artifact", "role": "the fit"}]
     problems = rec.store_problems(record, store)
     assert problems and "conc-x-2026-09-09-aaa111" in problems[0] and "via fit-y" in problems[0]
+
+
+def test_a_seed_is_recorded_and_neither_it_nor_its_ancestry_is_held_to_the_pins(tmp_path):
+    """An initial guess need not be reproducible, only recorded (PI, 2026-10-01).
+
+    tcat-fit's anchor is a seed role: an older fit, on older code, resting on an
+    older concentration, seeds a fit on the pinned code. Nothing upstream of the seed
+    is a problem; the seed is reported, with what it seeded."""
+    store, old_conc = _store_with(tmp_path, "01d01d00" + "0" * 56, aid="conc-old-2026-09-09-aaa111",
+                                  tool="tcat-calibrate")
+    _store_with(tmp_path, "01d01d00" + "0" * 56, aid="fit-seed-2026-09-09-bbb222", inputs=[old_conc])
+    _store_with(tmp_path, "9d8274df" + "0" * 56, aid="fit-now-2026-09-09-ccc333",
+                inputs=["fit-seed-2026-09-09-bbb222"])
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"},
+                      {"name": "tcat-calibrate", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
+    record["artifacts"] = [{"ref": "fit-now-2026-09-09-ccc333", "kind": "artifact", "role": "the fit"}]
+    seeds: list = []
+    assert rec.store_problems(record, store, seeds=seeds) == []
+    assert [(s["seed"], s["seeds"], s["audited"]) for s in seeds] == [
+        ("fit-seed-2026-09-09-bbb222", "fit-now-2026-09-09-ccc333", False)]
+
+
+def test_a_fit_consumed_as_EVIDENCE_is_still_audited(tmp_path):
+    """Only a seed role is exempt. tcat-reduce reads a fit as evidence about the
+    mechanism, so an off-pin fit under a reduction is a problem, as before."""
+    store, old_fit = _store_with(tmp_path, "01d01d00" + "0" * 56, aid="fit-old-2026-09-09-aaa111")
+    _store_with(tmp_path, "9d8274df" + "0" * 56, aid="red-now-2026-09-09-bbb222", inputs=[old_fit],
+                tool="tcat-reduce")
+    record = _record([{"name": "tcat-fit", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"},
+                      {"name": "tcat-reduce", "kind": "tool", "version": "0.1.0", "digest": "9d8274df"}])
+    record["artifacts"] = [{"ref": "red-now-2026-09-09-bbb222", "kind": "artifact", "role": "the reduction"}]
+    seeds: list = []
+    problems = rec.store_problems(record, store, seeds=seeds)
+    assert seeds == [] and problems and "fit-old-2026-09-09-aaa111" in problems[0]
 
 
 def test_without_a_store_the_summary_says_the_refs_were_not_resolved(campaign, capsys):

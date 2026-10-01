@@ -106,7 +106,7 @@ def tool_definitions(root: Path) -> list[str]:
     return sorted(str(p.relative_to(root)) for p in src.rglob("*.py") if "Tool(" in p.read_text(encoding="utf-8")) if src.is_dir() else []
 
 
-def check(root: Path, store: str | None = None) -> list[str]:
+def check(root: Path, store: str | None = None, seeds: list | None = None) -> list[str]:
     problems: list[str] = []
     try:
         record = rec.load(root)
@@ -118,7 +118,7 @@ def check(root: Path, store: str | None = None) -> list[str]:
                         "record cannot say which code produced this study")
     problems += [f"pin: {p}" for p in rec.pin_problems(record)]
     if store:
-        problems += [f"artifact: {p}" for p in rec.store_problems_at(record, store)]
+        problems += [f"artifact: {p}" for p in rec.store_problems_at(record, store, seeds=seeds)]
     problems += [f"{f}: defines a Tool; a campaign implements no tool (that is a tool spoke)" for f in tool_definitions(root)]
     for nb in committed_notebooks(root):
         problems += [f"notebook: {p}" for p in notebook_problems(nb, rec.pins(record))]
@@ -158,7 +158,14 @@ def main(argv=None) -> int:
                 print(f"  {pin['name']:20s} {pin.get('kind', 'tool'):8s} {pin['version']}+{pin['digest'][:8]}")
         print(f"pinned {sum(1 for x in rec.pins(record) if x.get('kind') != 'data')} identities into {rec.RECORD}")
         return 0
-    problems = check(root, store=getattr(args, "store", None))
+    seeds: list = []
+    problems = check(root, store=getattr(args, "store", None), seeds=seeds)
+    for seed in (s for s in seeds if not s.get("audited")):
+        print(f"seed: {seed['seed']} (initial guess for {seed['seeds']}; {seed['tool_name']} "
+              f"{seed['tool']}, minted {seed['created_at']}) -- recorded, not held to the pins")
+    if any(s.get("audited") for s in seeds):
+        print(f"seed: {sum(1 for s in seeds if s.get('audited'))} further seed(s) are also evidence "
+              "elsewhere in the study and were audited there")
     for line in problems:
         print(line, file=sys.stderr)
     if problems:

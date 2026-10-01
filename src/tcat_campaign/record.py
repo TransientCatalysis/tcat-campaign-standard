@@ -113,7 +113,7 @@ def recorded_identity(tool: dict) -> str | None:
     return f"{version}+{digest[:8]}" if version and digest else None
 
 
-def store_problems_at(record: dict, store_root) -> list[str]:
+def store_problems_at(record: dict, store_root, seeds: list | None = None) -> list[str]:
     """`store_problems` against a LocalStore rooted at `store_root`.
 
     The convenience form, for a caller who has a path rather than a store -- which
@@ -121,10 +121,10 @@ def store_problems_at(record: dict, store_root) -> list[str]:
     """
     from tcat_tool.sdk.store import LocalStore
 
-    return store_problems(record, LocalStore(str(store_root)))
+    return store_problems(record, LocalStore(str(store_root)), seeds=seeds)
 
 
-def store_problems(record: dict, store) -> list[str]:
+def store_problems(record: dict, store, seeds: list | None = None) -> list[str]:
     """Every artifact the record names, and everything those rest on, checked
     against the pins.
 
@@ -147,10 +147,20 @@ def store_problems(record: dict, store) -> list[str]:
     methods "nothing that takes an ArtifactStore may call". `ArtifactMeta` has
     carried the record all along, so this needs no growth of a Protocol whose own
     docstring asks callers to resist adding to it.
+
+    A SEED -- an input filling a seed role of its consumer, today `tcat-fit`'s
+    anchor -- is an initial guess, not evidence. It must be present (it is an input,
+    so the provenance names it), but neither its code nor its ancestry is held to
+    the pins: where a computation started need not be reproducible, only recorded
+    (PI, 2026-10-01). Each seed found is appended to `seeds` as a dict -- the seed,
+    what it seeded, and its recorded tool and mint time -- for the caller to report.
     """
+    from tcat_tool.declare import is_seed
+
     tool_pins = [p for p in pins(record) if p.get("kind", "tool") == "tool" and p.get("digest")]
     problems: list[str] = []
     seen: set[str] = set()
+    seeds = seeds if seeds is not None else []
 
     def walk(aid: str, via: str) -> None:
         if aid in seen:
@@ -172,6 +182,13 @@ def store_problems(record: dict, store) -> list[str]:
                         f"{aid}: {pin['name']} recorded {have}; the campaign pins {want}{via} -- "
                         "re-run the study on the pinned toolchain and update the record's refs, or re-pin")
         for src in provenance.get("inputs") or []:
+            src_prov = (store.stat(src).provenance or {}) if store.exists(src) else {}
+            src_tool = src_prov.get("tool") or {}
+            if is_seed(tool.get("name", ""), src_tool.get("name")):
+                if not any(s["seed"] == src for s in seeds):
+                    seeds.append({"seed": src, "seeds": aid, "tool": recorded_identity(src_tool) or "?",
+                                  "tool_name": src_tool.get("name"), "created_at": src_prov.get("created_at")})
+                continue
             walk(src, f" (via {aid})")
 
     for member in record.get("artifacts", []) or []:
@@ -179,4 +196,6 @@ def store_problems(record: dict, store) -> list[str]:
         if member.get("kind") == "external" or "/" in ref:
             continue
         walk(ref, "")
+    for seed in seeds:                 # a seed that is also evidence elsewhere was audited there
+        seed["audited"] = seed["seed"] in seen
     return problems
