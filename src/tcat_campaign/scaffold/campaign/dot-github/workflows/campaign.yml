@@ -13,11 +13,25 @@ jobs:
   campaign:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # A pull request's merge commit AND its base, so `tcat-campaign frozen-diff`
+          # can see what the change touches.
+          fetch-depth: 2
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: "3.11"
-      - name: Install the standards, the toolchain, and this campaign
+
+      - name: Is this campaign frozen?
+        # A frozen campaign (campaign.json `freeze`, CAMPAIGN.md section 8) is
+        # checked against its OWN pins, installed from its environment lock --
+        # never against the toolchain's main.
+        id: frozen
+        run: |
+          python3 -c "import json; f = json.load(open('campaign.json')).get('freeze'); print('frozen=' + ('true' if f else 'false')); print('lock=' + (f or {}).get('environment', ''))" >> "$GITHUB_OUTPUT"
+
+      - name: Install the standards, the toolchain, and this campaign (from main)
+        if: steps.frozen.outputs.frozen != 'true'
         # Private repositories; the org-level TCAT_HUB_TOKEN secret grants read access.
         env:
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
@@ -29,6 +43,42 @@ jobs:
             python -m pip install "git+https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/${r}.git@main"
           done
           python -m pip install -e ".[dev]"
+
+      - name: Install the frozen environment -- third-party, no credential
+        # Every line of the lock that is not ours, in a step holding no token:
+        # somebody else's build backend never runs beside the org token
+        # (THREAT-MODEL.md section 3).
+        if: steps.frozen.outputs.frozen == 'true'
+        env:
+          LOCK: ${{ steps.frozen.outputs.lock }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          grep -v '^#' "$LOCK" | grep -v 'github.com/TransientCatalysis/' > "$RUNNER_TEMP/third-party.txt" || true
+          python -m pip install -r "$RUNNER_TEMP/third-party.txt"
+
+      - name: Install the frozen environment -- ours, at the frozen commits
+        # --no-deps: every dependency came from the step above, so this step,
+        # which holds the token, resolves nothing third-party.
+        if: steps.frozen.outputs.frozen == 'true'
+        env:
+          LOCK: ${{ steps.frozen.outputs.lock }}
+          HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          grep 'github.com/TransientCatalysis/' "$LOCK" > "$RUNNER_TEMP/ours.txt"
+          GIT_CONFIG_COUNT=1 \
+            GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/.insteadOf" \
+            GIT_CONFIG_VALUE_0="https://github.com/TransientCatalysis/" \
+            python -m pip install --no-deps -r "$RUNNER_TEMP/ours.txt"
+          python -m pip install --no-deps -e .
+
+      - name: A frozen campaign's science is unchanged
+        # Prose, CI and the record's description may change; anything else needs
+        # `tcat-campaign unfreeze` in the same pull request.
+        if: steps.frozen.outputs.frozen == 'true' && github.event_name == 'pull_request'
+        run: tcat-campaign frozen-diff .
+
       - name: Tests
         run: pytest -q
       - name: The campaign conforms

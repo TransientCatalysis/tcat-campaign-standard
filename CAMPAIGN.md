@@ -114,11 +114,48 @@ Fails, by item, when: `campaign.json` is missing or invalid; it pins nothing; a 
 installed identity (or is pinned without a digest); a file under `src/` defines a `Tool`; a
 committed notebook has un-run code cells, error outputs, an `@dirty` identity, no `git_sha` in
 its outputs, or a `git_sha` of `dirty`/`unknown`; a committed notebook records a pinned tool at an
-identity other than the pin (it was executed against code the lockfile does not name); the
-fingerprint index is stale. Run it in
-CI after installing the pinned toolchain.
+identity other than the pin (it was executed against code the lockfile does not name), unless
+the notebook is HELD and ran on exactly its held identities; a hold names a notebook that is not
+committed; a FROZEN campaign's environment lock is missing; the fingerprint index is stale. Run
+it in CI after installing the pinned toolchain -- or, for a frozen campaign, its environment lock.
 
-## 8. Versioning
+## 8. Freezing and holding
+
+A campaign that tracks `main` is re-executed whenever a tool it pins moves. That is the right rule
+while a study is being developed and the wrong one after it: a published study should stay what it
+was, a dormant one should cost nothing, and an expensive notebook should not be re-run because a
+refactor moved a digest. Two recorded decisions relax it (schema 0.7.0, PI 2026-10-05). Neither
+weakens what `check` guarantees: every exhibit ran on exactly the code the record names.
+
+**Freeze** (`tcat-campaign freeze --reason "..."`). The whole campaign is checked against its own
+pins, never `main`. Freezing requires a campaign that passes `check` and holds nothing, sets
+`status` to `complete` (or `abandoned`), and writes `frozen-environment.txt`: the commit of every
+TransientCatalysis package and the version of every third-party one, so the code can be installed
+again after `main` has moved on. Commit both together. From then on:
+
+- CI installs the lock instead of `main` (third-party lines first, in a step with no credential;
+  ours with `--no-deps`, in the step that holds the org token) and runs `check` as usual.
+- The repin bot does not re-pin it. Monthly it reports **drift** -- which pinned code has since
+  changed on `main` -- in one issue labelled `drift`. Informational; nothing fails.
+- A pull request may change prose, licensing and CI (`*.md`, `docs/`, `LICENSE`, `CITATION.cff`,
+  `.github/`) and how the record describes itself (`title`, `description`, `notes`, `milestone`,
+  `maturity`). Anything else is the study's science, and `tcat-campaign frozen-diff` refuses it.
+
+**Unfreeze** (`tcat-campaign unfreeze --reason "..."`) in the same pull request as the change that
+needs it. Status returns to `active`, the lock is deleted, and the note records both decisions; then
+`tcat-campaign pin` and re-execute what `check` lists. Nothing unfreezes automatically: a routine
+commit must not turn a finished study back into a moving one. A **published** campaign is not
+unfrozen in place unless `--in-place` is given: start a new campaign that reuses its artifacts, and
+mark this one `superseded` when the new one is published.
+
+**Hold** (`tcat-campaign hold <notebook> --reason "..."`). One committed notebook, in a campaign that
+still tracks `main`, is checked against the identities it last ran on instead of the pins. It must
+still have run on exactly those, and `check` reports it as held rather than passing it silently.
+Artifacts recorded at a held identity are accepted by `check --store`. `tcat-campaign release
+<notebook>` puts it back under the pins, which usually means re-executing it. A frozen campaign
+holds nothing: it has one toolchain, and a hold would be a second.
+
+## 9. Versioning
 
 This document's version is the package version. It moves when a rule here changes; the kit's
 behaviour is covered by the package's own tests. The dependency direction has no exceptions:

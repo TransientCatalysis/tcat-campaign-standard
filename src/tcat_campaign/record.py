@@ -113,7 +113,8 @@ def recorded_identity(tool: dict) -> str | None:
     return f"{version}+{digest[:8]}" if version and digest else None
 
 
-def store_problems_at(record: dict, store_root, seeds: list | None = None) -> list[str]:
+def store_problems_at(record: dict, store_root, seeds: list | None = None,
+                      held: set | None = None) -> list[str]:
     """`store_problems` against a LocalStore rooted at `store_root`.
 
     The convenience form, for a caller who has a path rather than a store -- which
@@ -121,10 +122,10 @@ def store_problems_at(record: dict, store_root, seeds: list | None = None) -> li
     """
     from tcat_tool.sdk.store import LocalStore
 
-    return store_problems(record, LocalStore(str(store_root)), seeds=seeds)
+    return store_problems(record, LocalStore(str(store_root)), seeds=seeds, held=held)
 
 
-def store_problems(record: dict, store, seeds: list | None = None) -> list[str]:
+def store_problems(record: dict, store, seeds: list | None = None, held: set | None = None) -> list[str]:
     """Every artifact the record names, and everything those rest on, checked
     against the pins.
 
@@ -154,6 +155,10 @@ def store_problems(record: dict, store, seeds: list | None = None) -> list[str]:
     the pins: where a computation started need not be reproducible, only recorded
     (PI, 2026-10-01). Each seed found is appended to `seeds` as a dict -- the seed,
     what it seeded, and its recorded tool and mint time -- for the caller to report.
+
+    `held` is the set of `(name, identity)` pairs a held notebook ran on (schema
+    0.7.0): an artifact recorded at one of them is accepted, because the record
+    says, in `held`, that part of the study deliberately stays on that code.
     """
     from tcat_tool.declare import is_seed
 
@@ -177,7 +182,7 @@ def store_problems(record: dict, store, seeds: list | None = None) -> list[str]:
                 if pin["name"] not in (tool.get("name"), tool.get("spoke")):
                     continue
                 want = f"{pin.get('version')}+{pin['digest'][:8]}"
-                if have != want:
+                if have != want and (pin["name"], have) not in (held or set()):
                     problems.append(
                         f"{aid}: {pin['name']} recorded {have}; the campaign pins {want}{via} -- "
                         "re-run the study on the pinned toolchain and update the record's refs, or re-pin")
