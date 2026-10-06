@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tcat-campaign-standard"
-version = "0.3.0"
+version = "0.4.0"
 description = "What a valid campaign is: the record as lockfile, the notebook kit and claim register, and tcat-campaign check."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -13,7 +13,7 @@ authors = [{ name = "A. J. Medford", email = "ajm@gatech.edu" }]
 # The other two standards. Dependency direction is one way: campaign -> tool ->
 # data, never back. Neither is on PyPI; install from git (CI shows the order).
 dependencies = [
-    "tcat-data-standard>=0.5",
+    "tcat-data-standard>=0.9",
     "tcat-tool-standard>=0.5",
 ]
 
