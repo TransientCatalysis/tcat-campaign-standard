@@ -39,3 +39,36 @@ def test_init_materialises_a_campaign_whose_record_is_its_manifest(tmp_path):
     # given tool reports depends on what is installed where the test runs.
     assert problems and all(p.startswith("pin:") for p in problems), problems
     assert not list(root.rglob("*.tmpl")) and not list(root.rglob("dot-*"))
+
+
+def test_a_campaign_in_a_personal_account_is_its_owners_and_still_installs_the_toolchain(tmp_path):
+    """A student's campaign in their own account: its url, copyright and citation
+    are theirs -- not the collaboration's, which they are not part of -- while the
+    toolchain links and CI still point at the org, where the code actually is."""
+    root = tmp_path / "crystal-study"
+    rc = cli.main(["init", str(root), "--owner", "jdoe", "--answers",
+                   _answers(tmp_path, spoke_id="crystal-study", kind="campaign", name="Does seeding shift nucleation?")])
+    assert rc == 0
+    licence = (root / "LICENSE").read_text()
+    assert "TransientCatalysis collaboration" not in licence
+    assert "A Maintainer, An Instrument Owner" in licence
+    assert "PSU" not in licence and "tcat-data-psu" not in licence, "the CO-ox note belongs to tcat-campaign-coox, not the skeleton"
+    assert "TransientCatalysis collaboration" not in (root / "README.md").read_text()
+    cff = (root / "CITATION.cff").read_text()
+    assert 'repository-code: "https://github.com/jdoe/crystal-study"' in cff
+    assert "TransientCatalysis collaboration" not in cff
+    assert "github.com/TransientCatalysis/tcat-campaign-standard" in cff
+    pyproject = (root / "pyproject.toml").read_text()
+    assert "https://github.com/jdoe/crystal-study" in pyproject
+    assert "github.com/TransientCatalysis/tcat-campaign-standard" in pyproject
+    ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
+    assert "github.com/TransientCatalysis/tcat-data-standard" in ci and "REPOSITORY" in ci
+    problems = cli.check(root)
+    assert problems and all(p.startswith("pin:") for p in problems), problems
+
+
+def test_a_campaign_in_the_org_keeps_the_collaboration_line(tmp_path):
+    root = tmp_path / "org-study"
+    assert cli.main(["init", str(root), "--answers", _answers(tmp_path, spoke_id="org-study", kind="campaign")]) == 0
+    assert "TransientCatalysis collaboration" in (root / "LICENSE").read_text()
+    assert 'repository-code: "https://github.com/TransientCatalysis/org-study"' in (root / "CITATION.cff").read_text()

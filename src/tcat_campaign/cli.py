@@ -193,6 +193,8 @@ def main(argv=None) -> int:
     i = sub.add_parser("init", help="start a campaign repository from the skeleton this standard ships (= tcat-spoke init --kind campaign)")
     i.add_argument("root")
     i.add_argument("--answers", help="a JSON file of answers, so an agent can drive this")
+    i.add_argument("--owner", help="the GitHub account that will hold the campaign, when it is not the "
+                   "TransientCatalysis org (a student's own account, say)")
     f = sub.add_parser("freeze", help="check this campaign against its own pins from now on, never main")
     f.add_argument("root", nargs="?", default=".")
     f.add_argument("--reason", required=True, help="why: published, dormant, too expensive to keep re-running")
@@ -219,7 +221,9 @@ def main(argv=None) -> int:
     args = p.parse_args(argv)
     if args.command == "init":
         from tcat_data.spoke_cli import main as spoke_main
-        return spoke_main(["init", args.root, "--kind", "campaign"] + (["--answers", args.answers] if args.answers else []))
+        return spoke_main(["init", args.root, "--kind", "campaign"]
+                          + (["--answers", args.answers] if args.answers else [])
+                          + (["--owner", args.owner] if args.owner else []))
     root = Path(args.root).resolve()
     try:
         if args.command == "freeze":

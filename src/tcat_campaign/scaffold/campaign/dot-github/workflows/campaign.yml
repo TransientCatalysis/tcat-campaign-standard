@@ -32,7 +32,11 @@ jobs:
 
       - name: Install the standards, the toolchain, and this campaign (from main)
         if: steps.frozen.outputs.frozen != 'true'
-        # Private repositories; the org-level TCAT_HUB_TOKEN secret grants read access.
+        # Private repositories. Inside the org, the org-level TCAT_HUB_TOKEN secret
+        # grants read access. A campaign OUTSIDE the org (a personal account,
+        # `tcat-campaign init --owner`) gets no org secrets: give it a REPOSITORY
+        # secret of the same name, a classic PAT (`repo` scope) from an account that
+        # can read the org. The toolchain is installed from the org either way.
         env:
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
         run: |
@@ -48,13 +52,17 @@ jobs:
         # Every line of the lock that is not ours, in a step holding no token:
         # somebody else's build backend never runs beside the org token
         # (THREAT-MODEL.md section 3).
+        # First-party = the toolchain's org and this campaign's own account, which is
+        # what `tcat-campaign freeze` wrote as first-party (lifecycle.lock_lines).
         if: steps.frozen.outputs.frozen == 'true'
         env:
           LOCK: ${{ steps.frozen.outputs.lock }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
-          grep -v '^#' "$LOCK" | grep -v 'github.com/TransientCatalysis/' > "$RUNNER_TEMP/third-party.txt" || true
+          OURS="github.com/(TransientCatalysis|${OWNER})/"
+          grep -v '^#' "$LOCK" | grep -iEv "$OURS" > "$RUNNER_TEMP/third-party.txt" || true
           python -m pip install -r "$RUNNER_TEMP/third-party.txt"
 
       - name: Install the frozen environment -- ours, at the frozen commits
@@ -63,13 +71,17 @@ jobs:
         if: steps.frozen.outputs.frozen == 'true'
         env:
           LOCK: ${{ steps.frozen.outputs.lock }}
+          OWNER: ${{ github.repository_owner }}
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
         run: |
           set -euo pipefail
-          grep 'github.com/TransientCatalysis/' "$LOCK" > "$RUNNER_TEMP/ours.txt"
+          OURS="github.com/(TransientCatalysis|${OWNER})/"
+          grep -v '^#' "$LOCK" | grep -iE "$OURS" > "$RUNNER_TEMP/ours.txt"
+          # The credential is attached to github.com as a whole, which is safe only
+          # because this step installs nothing but the first-party lines above.
           GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/.insteadOf" \
-            GIT_CONFIG_VALUE_0="https://github.com/TransientCatalysis/" \
+            GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/.insteadOf" \
+            GIT_CONFIG_VALUE_0="https://github.com/" \
             python -m pip install --no-deps -r "$RUNNER_TEMP/ours.txt"
           python -m pip install --no-deps -e .
 
