@@ -47,7 +47,8 @@ def test_an_expensive_notebook_can_be_held_while_the_pins_move_on(campaign, tmp_
     assert cli.main(["hold", NB, "--root", str(campaign), "--reason", "six hours on 32 cores"]) == 0
     held = rec.load(campaign)["held"][0]
     assert held["tools"] == [{"name": "tcat-fit", "version": "0.1.0", "digest": "deadbeef"}]
-    assert rec.load(campaign)["schema_version"] == "0.7.0", "a 0.3.0 record cannot carry `held`"
+    from packaging.version import Version
+    assert Version(rec.load(campaign)["schema_version"]) >= Version("0.7.0"), "a 0.3.0 record cannot carry `held`"
     capsys.readouterr()
     assert cli.main(["check", str(campaign)]) == 0
     out = capsys.readouterr().out
