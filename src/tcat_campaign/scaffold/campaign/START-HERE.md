@@ -21,4 +21,24 @@ depends on it.
 6. **Upgrading a tool** is deliberate: install it, `tcat-campaign pin .`, re-execute the
    exhibits that depend on it, commit the record and the notebooks together.
 
+## A campaign in your own account
+
+A campaign does not have to live in the TransientCatalysis org, and nothing in it reaches
+the org unless someone pushes it. `tcat-spoke init --kind campaign --owner <your-account>
+<your-repo>` makes the url, the copyright line and the citation yours; links to the standards
+and the CI install still point at the org, because that is where the toolchain is. Three
+differences from a campaign inside the org:
+
+- **CI needs a repository secret.** Org secrets do not reach a personal account. Add
+  `TCAT_HUB_TOKEN` to this repository (`gh secret set TCAT_HUB_TOKEN`): a classic personal
+  access token, `repo` scope, from an account that can read the org's private repositories.
+- **Your store is yours.** Tools write to a local store (`--store`, or `TCAT_STORE`);
+  nothing is registered or published anywhere until you run a push yourself.
+- **Connecting later is a transfer, not a rewrite.** Identities are digests over the code you
+  ran, so a study pinned to the org's tools mints the same artifact ids wherever it lives;
+  moving the repository into the org (GitHub's transfer keeps history) changes no pin.
+
+Your own tools and libraries can live in your account too (`--kind tool --owner`); a frozen
+campaign locks them at their own urls, and CI installs them with the same token.
+
 Rules and reasons: `tcat-campaign-standard/CAMPAIGN.md`. The worked example: `tcat-campaign-coox`.

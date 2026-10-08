@@ -34,7 +34,7 @@ def _move_tool(tmp_path, identity=NEW):
 @pytest.fixture
 def no_lock(monkeypatch):
     """The lock reads the real environment and real repositories; its own tests are below."""
-    monkeypatch.setattr(lifecycle, "lock_lines", lambda record, package: ["tcat-fit @ git+https://x@abc"])
+    monkeypatch.setattr(lifecycle, "lock_lines", lambda record, package, owners=(): ["tcat-fit @ git+https://x@abc"])
 
 
 # ------------------------------------------------------------------------ hold
@@ -224,3 +224,46 @@ def test_the_lock_records_a_clean_pushed_commit_and_refuses_anything_else(tmp_pa
     _git(repo, "commit", "-qm", "unpushed")                # not on origin/main: refused
     with pytest.raises(lifecycle.LifecycleError, match="not on origin/main"):
         lifecycle.tree_commit(repo, "tcat-fit")
+
+
+# ------------------------------------------------------- the lock, outside the org
+
+def test_a_github_url_is_read_in_every_form_pip_and_git_record():
+    g = lifecycle.github_slug
+    assert g("https://github.com/TransientCatalysis/tcat-fit.git") == ("TransientCatalysis", "tcat-fit")
+    assert g("git+https://x-access-token:t0k@github.com/jdoe/tcat-echem.git@deadbeef") == ("jdoe", "tcat-echem")
+    assert g("git@github.com:jdoe/pbe.models.git") == ("jdoe", "pbe.models")
+    assert g("file:///tmp/tcat-fit") is None
+
+
+class _Dist:
+    def __init__(self, name):
+        self.metadata = {"Name": name}; self.version = "1.0"
+
+
+def test_the_lock_installs_each_first_party_package_from_where_it_lives(monkeypatch):
+    """A `tcat-` package in a student's own account is first-party to THEIR campaign
+    and is locked at their url, never rewritten to an org repository that does not
+    exist; one in somebody else's account is third-party, installed without the token."""
+    dists = {n: (_Dist(n), None) for n in ("tcat-fit", "tcat-echem", "tcat-borrowed", "numpy")}
+    homes = {"tcat-fit": ("TransientCatalysis", "tcat-fit"), "tcat-echem": ("JDoe", "tcat-echem"),
+             "tcat-borrowed": ("someone-else", "tcat-borrowed"), "numpy": None}
+    monkeypatch.setattr(lifecycle, "_closure", lambda start: dists)
+    monkeypatch.setattr(lifecycle, "_source_slug", lambda d: homes[d.metadata["Name"]])
+    monkeypatch.setattr(lifecycle, "_org_commit", lambda d: "c0ffee")
+    monkeypatch.setattr(lifecycle, "_direct_url", lambda d: (
+        {"url": "https://github.com/someone-else/tcat-borrowed.git", "vcs_info": {"commit_id": "beef"}}
+        if d.metadata["Name"] == "tcat-borrowed" else {}))
+    lines = lifecycle.lock_lines({"spokes": []}, None, owners=("TransientCatalysis", "jdoe"))
+    assert "tcat-fit @ git+https://github.com/TransientCatalysis/tcat-fit.git@c0ffee" in lines
+    assert "tcat-echem @ git+https://github.com/JDoe/tcat-echem.git@c0ffee" in lines, "owner names ignore case"
+    assert "tcat-borrowed @ git+https://github.com/someone-else/tcat-borrowed.git@beef" in lines
+    assert "numpy==1.0" in lines
+    assert lines.index("numpy==1.0") > lines.index("tcat-echem @ git+https://github.com/JDoe/tcat-echem.git@c0ffee")
+
+
+def test_a_campaigns_owner_is_read_from_its_origin(tmp_path):
+    _git(tmp_path, "init", "-q")
+    assert lifecycle.campaign_owner(tmp_path) is None
+    _git(tmp_path, "remote", "add", "origin", "git@github.com:jdoe/crystal-study.git")
+    assert lifecycle.campaign_owner(tmp_path) == "jdoe"
