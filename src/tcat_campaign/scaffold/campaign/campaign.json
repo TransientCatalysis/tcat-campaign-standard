@@ -8,27 +8,7 @@
     "rung": "sandbox"
   },
   "spokes": [
-    "REPLACE-data-spoke",
-    {
-      "name": "tcat-kinetics",
-      "kind": "library"
-    },
-    {
-      "name": "tcat-spec",
-      "kind": "tool"
-    },
-    {
-      "name": "tcat-ingest",
-      "kind": "tool"
-    },
-    {
-      "name": "tcat-calibrate-ms",
-      "kind": "tool"
-    },
-    {
-      "name": "tcat-fit",
-      "kind": "tool"
-    }
+    "REPLACE-data-spoke"
   ],
   "artifacts": [
     {
@@ -37,5 +17,5 @@
       "role": "REPLACE -- the study's headline result; an artifact id once one exists"
     }
   ],
-  "notes": "This file is the campaign's manifest AND lockfile. Run `tcat-campaign pin .` to record the installed identities before the first exhibit; `tcat-campaign check .` enforces them in CI. tcat-campaign-standard/CAMPAIGN.md."
+  "notes": "This file is the campaign's manifest AND lockfile. List the tools and libraries this study runs in `spokes` (as {\"name\": ..., \"kind\": \"tool\"|\"library\"}) and in toolchain.txt (how CI installs them); run `tcat-campaign pin .` to record their installed identities before the first exhibit; `tcat-campaign check .` enforces them in CI. tcat-campaign-standard/CAMPAIGN.md."
 }

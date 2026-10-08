@@ -37,15 +37,27 @@ jobs:
         # `tcat-campaign init --owner`) gets no org secrets: give it a REPOSITORY
         # secret of the same name, a classic PAT (`repo` scope) from an account that
         # can read the org. The toolchain is installed from the org either way.
+        # The tools are this study's own list, toolchain.txt: the credential is
+        # attached to the org and to this campaign's own account, nowhere else.
         env:
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
           python -m pip install --upgrade pip
           python -m pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git@main"
-          for r in tcat-tool-standard tcat-campaign-standard tcat-kinetics tcat-spec tcat-ingest tcat-calibrate-ms tcat-fit; do
+          for r in tcat-tool-standard tcat-campaign-standard; do
             python -m pip install "git+https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/${r}.git@main"
           done
+          grep -v '^\s*#' toolchain.txt | sed '/^\s*$/d' > "$RUNNER_TEMP/toolchain.txt" || true
+          if [ -s "$RUNNER_TEMP/toolchain.txt" ]; then
+            GIT_CONFIG_COUNT=2 \
+              GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/.insteadOf" \
+              GIT_CONFIG_VALUE_0="https://github.com/TransientCatalysis/" \
+              GIT_CONFIG_KEY_1="url.https://x-access-token:${HUB_TOKEN}@github.com/${OWNER}/.insteadOf" \
+              GIT_CONFIG_VALUE_1="https://github.com/${OWNER}/" \
+              python -m pip install -r "$RUNNER_TEMP/toolchain.txt"
+          fi
           python -m pip install -e ".[dev]"
 
       - name: Install the frozen environment -- third-party, no credential

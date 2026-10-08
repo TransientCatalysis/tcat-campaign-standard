@@ -24,7 +24,8 @@ tcat-campaign check ../tcat-campaign-coox
 
 Seeded on 2026-09-09 from the CO-oxidation campaign's `examples/_notebook_kit.py` and its
 `Session` claim register, once a second campaign was in sight to share them
-(`tcat-tool-standard/ARCHITECTURE.md`, "Names"). Start a campaign from
-`tcat-campaign-template`.
+(`tcat-tool-standard/ARCHITECTURE.md`, "Names"). Start a campaign with
+`tcat-campaign init <new-dir>`. **Using the framework outside the collaboration, or in
+another domain:** [`OUTSIDE-USE.md`](OUTSIDE-USE.md).
 
 MIT. Copyright (c) 2026 A. J. Medford and the TransientCatalysis collaboration.
