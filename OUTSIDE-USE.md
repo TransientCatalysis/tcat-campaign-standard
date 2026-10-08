@@ -60,10 +60,11 @@ tcat-spoke init --kind data --owner <your-account> my-echem-data     # interacti
 #   or non-interactively: --answers answers.json (keys: `tcat-spoke init --help`)
 ```
 
-Put instrument files in `raw/` and write one `dataset` document per run in `manifests/`.
-`START-HERE.md` in the new directory walks through the fields. What matters outside catalysis
-is the protocol: since schema 0.8.0, a perturbation that no named protocol describes is a
-`custom` protocol.
+Put instrument files in `raw/` and write one `dataset` document per run in `manifests/`,
+starting from `manifests/_example.json`. `START-HERE.md` in the new directory walks through the
+fields. Declare `"schema_version": "0.8.0"` or later: that is the version the installed standard
+names in `.standard-version`. What matters outside catalysis is the protocol: since 0.8.0, a
+perturbation that no named protocol describes is a `custom` protocol.
 
 ```json
 "protocol": {
@@ -80,17 +81,34 @@ is the protocol: since schema 0.8.0, a perturbation that no named protocol descr
 ```
 
 - **`inputs`** lists what you DRIVE: the quantities a model is forced with. Each needs either
-  the `channel` that records the executed input, or a programmed `schedule` of hold/ramp
-  segments (`[{"duration_s": 4800, "from": 333, "to": 293}]` for a linear cooling). A
-  perturbation that cannot be reconstructed cannot be fitted.
+  the `channel` that records the executed input, or a programmed `schedule` of segments, or
+  both. Each segment ramps linearly from `from` to `to` over `duration_s`; a hold has
+  `from == to`. For example, hold, cool, hold:
+
+  ```json
+  [{"duration_s": 600, "from": 333, "to": 333}, {"duration_s": 4800, "from": 333, "to": 293},
+   {"duration_s": 1200, "from": 293, "to": 293}]
+  ```
+
+  A perturbation that cannot be reconstructed cannot be fitted. The validator does not
+  check that a schedule spans the record, so check that yourself.
 - **`base_conditions`** needs only `temperature_K`. Pressure is optional. Add your own
   operating-point fields by name.
 - **`measurement_type`** is free text. An unfamiliar value such as `chronoamperometry`
   draws a warning, not an error.
 - **`sample_id`** is your electrode, crystal batch or culture.
 - **Units** are free text on every channel.
-- **`provenance.artifact_id`** must look like `<prefix>-<name>-YYYY-MM-DD-<6 hex>`. Generate
-  it with `tcat_data.ids.make_artifact_id`.
+- **`provenance`**: a hand-written raw record has no tool run to describe, so give a bare
+  id string, not an object:
+
+  ```python
+  from tcat_data.ids import make_artifact_id
+  make_artifact_id(tool="raw", name="kroe-run-001", when="2026-10-08", tool_version="0",
+                   inputs=[], parameters={"source": "reactor-3"})   # -> raw-kroe-run-001-2026-10-08-afbe51
+  ```
+
+  An object form must name a `tcat-` tool. Omit `calibration_ref` on raw data; `null` is
+  refused.
 
 **Check:** `tcat-validate all .` passes. Warnings never fail.
 
@@ -102,8 +120,14 @@ is the protocol: since schema 0.8.0, a perturbation that no named protocol descr
 tcat-ingest --manifest my-echem-data/manifests/run-001.json     # prints one id: canon-...
 ```
 
-The id is the handle every tool takes with `--in`. Known rough edge (tcat-ingest#9): there is
-no generic CSV converter yet. A non-MS CSV is copied unchanged but labelled `ms-csv`.
+The id is the handle every tool takes with `--in`. Inside a tool, `ctx.input_path(0)` is
+that artifact's directory. It holds `dataset.json` (your record: channels, protocol, schedule)
+and the data files at its root, by file name. The record's `files[].path` still names where
+they were in your spoke. Reading the `custom` protocol is your tool's job: no shared schedule
+evaluator exists yet.
+
+Known rough edge (tcat-ingest#9): there is no generic CSV converter yet. A non-MS CSV is
+copied unchanged but labelled `ms-csv`.
 
 ---
 
@@ -137,15 +161,22 @@ The tool name must start with `tcat-`. Hashed parameter values (`model=single-ex
 are your own names: the hub's capability registries govern only the hub's tools.
 
 ```bash
-pip install -e .                                   # editable, from the COMMITTED checkout
+pip install -e ".[dev]"                            # editable, from the COMMITTED checkout
 tcat-echem-fit --in canon-...                      # prints one id
 tcat-conform tcat-echem-fit --declaration declarations/tcat-echem-fit.tool.json
-tcat-spoke fingerprint . && pytest -q && tcat-spoke check .
+tcat-spoke fingerprint . && git commit -am "fingerprint"    # after every change to src/
+pytest -q && tcat-spoke check .
 ```
+
+`tcat-spoke fingerprint` prints the package's own digest. `--version` and the campaign pins
+show the digest combined with the libraries the tool declares, so the two numbers differ
+(tcat-tool-standard#16).
 
 **Check:** `tcat-conform` reports CONFORMS. It runs your command as a black box: determinism,
 one id on stdout, a dry run that does no work, and an id that moves when a hashed parameter
-does.
+does. It probes one hashed parameter and never checks your numbers. Whether EVERY
+output-affecting input is hashed is still your job, and so is whether the science is right
+(claims, below, catch the latter).
 
 **Durability.** A dirty working tree mints `ephemeral` artifacts automatically. Commit,
 then re-run for a durable one. A non-editable (wheel) install records `git_sha: unknown`. It
@@ -177,7 +208,8 @@ pip install -e ".[dev,notebook]"
 2. **`toolchain.txt`**: the same tools as pip lines, which is how CI installs them, e.g.
    `git+https://github.com/<your-account>/tcat-echem-fit.git@main`.
 3. **`tcat-campaign pin .`**: records the installed identity of each, which makes the record your
-   lockfile.
+   lockfile. Then `tcat-spoke fingerprint .` and commit: the notebook builder refuses to run
+   while the campaign's own package is uncommitted or its fingerprint is stale.
 4. **The recipe**, in `src/<package>/session.py`: one method per step, each returning the id
    a tool printed.
 
@@ -188,8 +220,10 @@ pip install -e ".[dev,notebook]"
 5. **A notebook**, written as `examples/build_01_<name>.py` (edit the builder, never the
    `.ipynb`). The building blocks are:
    - `S = Session()`;
-   - `S.provenance(fit_id)` on every result you quote, which prints the `git_sha` that
-     `check` requires;
+   - `S.provenance(fit_id)` on every result from YOUR tools that you quote. It prints the
+     `git_sha` that `check` requires. Do not call it on an org tool installed from `git+`
+     (`tcat-ingest` above): a wheel records `git_sha: unknown`, and `check` refuses that.
+     Install an org tool editable from a clean clone if you need to quote its sha;
    - `S.claim("fitted tau, s", tau, lo, hi)` for every number the prose states;
    - `S.check_claims()` last.
 
@@ -200,8 +234,14 @@ pip install -e ".[dev,notebook]"
    ens = Ensemble.read(LocalStore(S.store).get(fit_id))
    ```
    Then run `python examples/build_01_<name>.py`. It refuses to execute while any installed
-   tool has uncommitted code.
-6. Commit the executed notebook.
+   tool has uncommitted code. It also refuses a document that is mostly code: each markdown
+   cell needs at least 20 characters of prose, and the census floors are set at the top of
+   the builder.
+6. **`artifacts`** in `campaign.json` must name at least the headline result, e.g.
+   `{"ref": "<fit id>", "kind": "ensemble", "role": "the fitted rate constant"}`. The kinds
+   are `dataset`, `ensemble`, `model`, `calibration`, `protocol`, `sample`, `artifact` and
+   `external` (tcat-data-standard#12).
+7. Commit the executed notebook and the record.
 
 **Check:** `tcat-campaign check .` passes. That means:
 - the record is valid;
