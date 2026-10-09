@@ -34,10 +34,11 @@ def test_init_materialises_a_campaign_whose_record_is_its_manifest(tmp_path):
     assert (root / ".github" / "CODEOWNERS").is_file() and (root / ".tcat-fingerprint.json").is_file()
     assert 'name = "demo-study"' in (root / "pyproject.toml").read_text()
     problems = cli.check(root)
-    # Every finding is about the pins -- unwritten here, or naming a tool this
+    # Every finding is about the pins -- none listed yet (the skeleton names no
+    # tools; each study lists its own), unwritten, or naming a tool this
     # environment does not have -- and nothing structural. Which of the two a
     # given tool reports depends on what is installed where the test runs.
-    assert problems and all(p.startswith("pin:") for p in problems), problems
+    assert problems and all(p.startswith("pin:") or "pins nothing" in p for p in problems), problems
     assert not list(root.rglob("*.tmpl")) and not list(root.rglob("dot-*"))
 
 
@@ -64,7 +65,7 @@ def test_a_campaign_in_a_personal_account_is_its_owners_and_still_installs_the_t
     ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
     assert "github.com/TransientCatalysis/tcat-data-standard" in ci and "REPOSITORY" in ci
     problems = cli.check(root)
-    assert problems and all(p.startswith("pin:") for p in problems), problems
+    assert problems and all(p.startswith("pin:") or "pins nothing" in p for p in problems), problems
 
 
 def test_a_campaign_in_the_org_keeps_the_collaboration_line(tmp_path):

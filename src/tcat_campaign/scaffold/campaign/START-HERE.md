@@ -2,18 +2,21 @@
 
 A **campaign** is where science happens and where nothing is implemented: it combines data
 spokes and tool spokes into a study. If you are about to write a fitter, a sensor model or a
-design criterion, stop -- that is a tool spoke (`tcat-tool-spoke-template`), and this campaign
-depends on it.
+design criterion, stop -- that is a tool spoke (`tcat-spoke init --kind tool`), and this
+campaign depends on it.
 
-1. **`tcat-spoke init --kind campaign <your-repo>`** writes the skeleton (no template repository to clone); install (see the workflow for the order: data
-   standard, tool standard, campaign standard, `tcat-kinetics`, the tools you run, then
-   `pip install -e ".[dev,notebook]"`).
-2. **Fill `campaign.json`**: id, title, description, the data spoke(s) by name, the tools you
-   run as `{"name": ..., "kind": "tool"}` entries. Then `tcat-campaign pin .` -- it records the
+1. **`tcat-campaign init <your-repo>`** (= `tcat-spoke init --kind campaign`) has written this
+   skeleton. Install the standards, then each tool and library you run, then
+   `pip install -e ".[dev,notebook]"`. Install a tool you will quote from a COMMITTED git
+   checkout (`pip install -e <checkout>`): a wheel install records `git_sha: unknown`, which
+   `check` refuses.
+2. **Fill `campaign.json`**: id, title, description, the data spoke(s) by name, the tools and
+   libraries you run as `{"name": ..., "kind": "tool"|"library"}` entries, and the same tools
+   in **`toolchain.txt`** (how CI installs them). Then `tcat-campaign pin .` -- it records the
    installed identity of every tool and library. That file is your manifest and your lockfile.
-3. **Delete `.tcat/IS_TEMPLATE`.** From then on `tcat-campaign check .` is the gate, locally
-   and in CI: valid record, pins satisfied, no `Tool` in `src/`, every committed notebook
-   executed clean with a recoverable sha.
+3. **`tcat-campaign check .` is the gate**, locally and in CI: valid record, pins satisfied, no
+   `Tool` in `src/`, every committed notebook executed clean with a recoverable sha. A
+   notebook shows that sha by calling `S.provenance(artifact_id)` on the results it quotes.
 4. **Write the recipe** in `src/<campaign>/session.py` (rename the package), and the first
    exhibit in `examples/build_01_*.py` on the kit. Edit builders, never `.ipynb`s. Every
    number the prose asserts is a `S.claim(...)`.
@@ -22,6 +25,9 @@ depends on it.
    exhibits that depend on it, commit the record and the notebooks together.
 
 ## A campaign in your own account
+
+The full path for someone outside the collaboration -- data, tool, campaign, CI -- is
+`tcat-campaign-standard/OUTSIDE-USE.md`. In short:
 
 A campaign does not have to live in the TransientCatalysis org, and nothing in it reaches
 the org unless someone pushes it. `tcat-spoke init --kind campaign --owner <your-account>

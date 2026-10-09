@@ -10,15 +10,13 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "REPLACE ME", email = "replace-me@example.com" }]
-# The campaign standard (which brings the tool and data standards), the kinetics
-# library and the tools this study runs. None is on PyPI: install them from git
-# (the workflow shows the order) or editable from sibling checkouts. A campaign
-# implements NO tool of its own -- if you are writing a fitter or a sensor model,
-# that is a tool spoke (tcat-tool-spoke-template).
+# The campaign standard (which brings the tool and data standards). The tools and
+# libraries this study runs are listed in toolchain.txt, which is how CI installs
+# them (none is on PyPI); add their names here too if you want pip to insist on
+# them. A campaign implements NO tool of its own -- if you are writing a fitter or
+# a sensor model, that is a tool spoke (`tcat-spoke init --kind tool`).
 dependencies = [
     "tcat-campaign-standard>=0.1",
-    "tcat-kinetics>=0.1",
-    "tcat-fit>=0.1",
 ]
 
 [project.optional-dependencies]
