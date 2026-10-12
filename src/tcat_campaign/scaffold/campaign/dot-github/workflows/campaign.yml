@@ -30,33 +30,46 @@ jobs:
         run: |
           python3 -c "import json; f = json.load(open('campaign.json')).get('freeze'); print('frozen=' + ('true' if f else 'false')); print('lock=' + (f or {}).get('environment', ''))" >> "$GITHUB_OUTPUT"
 
+      - name: Install the toolchain's third-party lines -- no credential
+        # Every toolchain.txt line outside the org and this campaign's own account
+        # (e.g. discopt-mkm), in a step holding no token: somebody else's build
+        # backend never runs beside the token (THREAT-MODEL.md section 3; the org
+        # security gate enforces it). Pin each one to a commit.
+        if: steps.frozen.outputs.frozen != 'true'
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          grep -v '^\s*#' toolchain.txt | sed '/^\s*$/d' | grep -iEv "github.com/(TransientCatalysis|${OWNER})/" > "$RUNNER_TEMP/third-party.txt" || true
+          if [ -s "$RUNNER_TEMP/third-party.txt" ]; then
+            python -m pip install -r "$RUNNER_TEMP/third-party.txt"
+          fi
+
       - name: Install the standards, the toolchain, and this campaign (from main)
         if: steps.frozen.outputs.frozen != 'true'
         # Private repositories. Inside the org, the org-level TCAT_HUB_TOKEN secret
         # grants read access. A campaign OUTSIDE the org (a personal account,
         # `tcat-campaign init --owner`) gets no org secrets: give it a REPOSITORY
         # secret of the same name, a classic PAT (`repo` scope) from an account that
-        # can read the org. The toolchain is installed from the org either way.
-        # The tools are this study's own list, toolchain.txt: the credential is
-        # attached to the org and to this campaign's own account, nowhere else.
+        # can read the org. The token is attached to the org, and to this campaign's
+        # own account when that is not the org (`init --owner` writes that line), and
+        # nowhere else; third-party toolchain lines were installed above, without it.
         env:
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
         run: |
           set -euo pipefail
-          python -m pip install --upgrade pip
           python -m pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git@main"
           for r in tcat-tool-standard tcat-campaign-standard; do
             python -m pip install "git+https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/${r}.git@main"
           done
-          grep -v '^\s*#' toolchain.txt | sed '/^\s*$/d' > "$RUNNER_TEMP/toolchain.txt" || true
-          if [ -s "$RUNNER_TEMP/toolchain.txt" ]; then
-            GIT_CONFIG_COUNT=2 \
+          grep -v '^\s*#' toolchain.txt | sed '/^\s*$/d' | grep -iE "github.com/(TransientCatalysis|${OWNER})/" > "$RUNNER_TEMP/ours.txt" || true
+          if [ -s "$RUNNER_TEMP/ours.txt" ]; then
+            GIT_CONFIG_COUNT=1 \
               GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/.insteadOf" \
               GIT_CONFIG_VALUE_0="https://github.com/TransientCatalysis/" \
-              GIT_CONFIG_KEY_1="url.https://x-access-token:${HUB_TOKEN}@github.com/${OWNER}/.insteadOf" \
-              GIT_CONFIG_VALUE_1="https://github.com/${OWNER}/" \
-              python -m pip install -r "$RUNNER_TEMP/toolchain.txt"
+              python -m pip install -r "$RUNNER_TEMP/ours.txt"
           fi
           python -m pip install -e ".[dev]"
 
@@ -89,11 +102,11 @@ jobs:
           set -euo pipefail
           OURS="github.com/(TransientCatalysis|${OWNER})/"
           grep -v '^#' "$LOCK" | grep -iE "$OURS" > "$RUNNER_TEMP/ours.txt"
-          # The credential is attached to github.com as a whole, which is safe only
-          # because this step installs nothing but the first-party lines above.
+          # The credential is attached to the org (and, outside it, to this campaign's
+          # own account: `init --owner` writes that line), like the toolchain step.
           GIT_CONFIG_COUNT=1 \
-            GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/.insteadOf" \
-            GIT_CONFIG_VALUE_0="https://github.com/" \
+            GIT_CONFIG_KEY_0="url.https://x-access-token:${HUB_TOKEN}@github.com/TransientCatalysis/.insteadOf" \
+            GIT_CONFIG_VALUE_0="https://github.com/TransientCatalysis/" \
             python -m pip install --no-deps -r "$RUNNER_TEMP/ours.txt"
           python -m pip install --no-deps -e .
 
