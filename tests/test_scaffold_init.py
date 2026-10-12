@@ -73,3 +73,54 @@ def test_a_campaign_in_the_org_keeps_the_collaboration_line(tmp_path):
     assert cli.main(["init", str(root), "--answers", _answers(tmp_path, spoke_id="org-study", kind="campaign")]) == 0
     assert "TransientCatalysis collaboration" in (root / "LICENSE").read_text()
     assert 'repository-code: "https://github.com/TransientCatalysis/org-study"' in (root / "CITATION.cff").read_text()
+
+
+def _gate_problems(workflow_text: str) -> list[str]:
+    """The org security gate's credential rule (TransientCatalysis/.github,
+    security.yml), replayed on one workflow: no step may name a github.com account
+    other than the org in a URL while a token is in scope."""
+    import re
+
+    import yaml
+
+    doc = yaml.safe_load(workflow_text) or {}
+    out = []
+    for job in (doc.get("jobs") or {}).values():
+        for step in job.get("steps") or []:
+            run = step.get("run") or ""
+            env = {**(doc.get("env") or {}), **(job.get("env") or {}), **(step.get("env") or {})}
+            secret = [k for k, v in env.items() if "secret" in str(v).lower() or "TOKEN" in k.upper()]
+            third = [u for u in re.findall(r'(?:git\+)?https://[^\s"\']+', run)
+                     if "github.com/" in u and "github.com/TransientCatalysis/" not in u and "pip install" in run]
+            if third and secret:
+                out.append(f"{step.get('name')}: {third[0]}")
+    return out
+
+
+def test_an_org_campaigns_workflow_passes_the_org_security_gate(tmp_path):
+    """tcat-campaign-standard#12: the first org campaign from this skeleton failed the
+    gate, because its workflow attached the token to `github.com/${OWNER}/` and to all
+    of github.com. In the org the token reaches the org alone, and third-party
+    toolchain lines install in a step with no token."""
+    root = tmp_path / "org-study"
+    assert cli.main(["init", str(root), "--answers", _answers(tmp_path, spoke_id="org-study", kind="campaign")]) == 0
+    ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
+    assert _gate_problems(ci) == []
+    assert "x-access-token:${HUB_TOKEN}@github.com/${OWNER}" not in ci
+    assert "x-access-token:${HUB_TOKEN}@github.com/.insteadOf" not in ci
+    assert "third-party lines -- no credential" in ci
+
+
+def test_a_personal_campaign_attaches_the_token_to_its_owner_too(tmp_path):
+    """Option 1 of #12 (PI, 2026-10-12): students drive their own campaigns, whose
+    tools may live in their own accounts. `init --owner` writes the owner's line
+    into every credential block, by name; the org's line stays."""
+    root = tmp_path / "crystal-study"
+    assert cli.main(["init", str(root), "--owner", "jdoe", "--answers",
+                     _answers(tmp_path, spoke_id="crystal-study", kind="campaign")]) == 0
+    ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
+    n_blocks = ci.count("GIT_CONFIG_KEY_0=")
+    assert n_blocks >= 2
+    assert ci.count('@github.com/jdoe/.insteadOf"') == n_blocks
+    assert ci.count("@github.com/TransientCatalysis/.insteadOf") == n_blocks
+    assert "GIT_CONFIG_COUNT=1" not in ci

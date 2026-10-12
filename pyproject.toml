@@ -19,7 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 notebook = ["nbformat", "nbclient", "ipykernel"]
-dev = ["pytest>=7", "nbformat", "nbclient", "ipykernel"]
+dev = ["pytest>=7", "nbformat", "nbclient", "ipykernel", "pyyaml>=6"]
 
 [project.scripts]
 tcat-campaign = "tcat_campaign.cli:main"

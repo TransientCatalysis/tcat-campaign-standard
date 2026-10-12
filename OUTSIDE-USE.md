@@ -269,6 +269,16 @@ gh secret set TCAT_HUB_TOKEN --repo <your-account>/<repo>   # a classic PAT, `re
 | Tool spoke | `tcat-conform --declaration` and checks the declaration |
 | Campaign | installs `toolchain.txt`, then runs `tcat-campaign check` |
 
+**Which lines of `toolchain.txt` get the token.** Only two accounts: the org, and your own.
+`tcat-campaign init --owner <your-account>` writes your account into the campaign workflow's
+credential lines, so tools you keep in your own account install like the org's. Every other
+line (a solver on someone else's GitHub, say) installs first, in a step that holds no token,
+because installing a package runs its build code. Pin those to a commit.
+
+If the campaign later moves into the org, delete your account's two `GIT_CONFIG_*_1` lines
+from `.github/workflows/campaign.yml` (and set `GIT_CONFIG_COUNT` back to 1): the org's
+security check refuses a token beside any account but the org.
+
 ---
 
 ## Connecting later
@@ -276,7 +286,8 @@ gh secret set TCAT_HUB_TOKEN --repo <your-account>/<repo>   # a classic PAT, `re
 None of this has to change if your work ever joins the collaboration. Identities are digests
 over the code you ran, so a study on the org's tools mints the same ids wherever it lives.
 Connecting would mean:
-- transferring the repositories (GitHub keeps history);
+- transferring the repositories (GitHub keeps history), and for a campaign, removing your
+  account's credential lines from its workflow (section 6);
 - proposing your tool's declaration to the hub;
 - naming a recurring `custom` protocol.
 
