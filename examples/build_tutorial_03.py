@@ -482,8 +482,8 @@ with green CI, and you will not type a line of code.
 
 ```bash
 pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git"
-pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git"       # private: ask for access
-pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git"   # private: ask for access
+pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git"
 
 tcat-spoke init --kind data     my-lab-data       # measurements
 tcat-spoke init --kind tool     tcat-mymethod     # one CLI implementing a declared tool
@@ -500,9 +500,9 @@ can no longer see what is missing from it.
 
 ## Next
 
-**[Part 4](tutorial_04_the_real_thing.md)** — the same pipeline on 26 real PSU
-CO-oxidation runs, in the first campaign, and what changes when the data is not
-synthetic.
+**[Part 4](tutorial_04_the_real_thing.md)** — the real tools in a whole campaign,
+the worked example `tcat-campaign-synth-coox`, and what changes when the data is
+measured.
 
 ---
 

@@ -15,7 +15,7 @@ records what came out. It defines no `Tool`. If a campaign finds itself writing 
 sensor model or a design criterion, that code is a tool spoke (`tcat-tool-standard/CONTRACT.md`)
 or a library, and the campaign depends on it.
 
-The first campaign is `tcat-campaign-coox`. A new one starts with `tcat-campaign init <dir>` (= `tcat-spoke init --kind campaign`), which materialises the skeleton this standard ships; the four tutorials in `examples/` walk a newcomer through the whole stack.
+The public worked example is `tcat-campaign-synth-coox`. A new campaign starts with `tcat-campaign init <dir>` (= `tcat-spoke init --kind campaign`), which materialises the skeleton this standard ships; the four tutorials in `examples/` walk a newcomer through the whole stack.
 
 ## 2. The record is the manifest, and the lockfile
 

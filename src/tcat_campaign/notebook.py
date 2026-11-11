@@ -409,8 +409,7 @@ class Notebook:
             # NOT to the target. The committed notebook is the EXECUTED
             # artifact, and an un-executed document written over it is
             # indistinguishable from a killed build; `git add -A` then commits
-            # an empty notebook over a good exhibit (fragile 30, incident
-            # 7807f03).
+            # an empty notebook over a good exhibit (it happened once).
             self.check()
             draft = self.target.with_suffix(".draft.ipynb")
             draft.write_text(document, encoding="utf-8")

@@ -435,8 +435,8 @@ and are not.
 a campaign, each with one command, and watch the tooling write the parts you would
 otherwise hand-edit.
 
-**[Part 4](tutorial_04_the_real_thing.md)** — the same pipeline on 26 real PSU
-CO-oxidation runs, in the first campaign, `tcat-campaign-coox`.
+**[Part 4](tutorial_04_the_real_thing.md)** — the real tools in a whole campaign:
+a reading guide to the worked example, `tcat-campaign-synth-coox`.
 
 ---
 
