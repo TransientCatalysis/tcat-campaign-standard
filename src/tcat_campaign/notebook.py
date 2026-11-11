@@ -385,7 +385,8 @@ class Notebook:
 
         Runs on the authoring path too, deliberately: leaving these behind the
         `--no-execute` return made that path check nothing and silently made two
-        tests vacuous, which is fragile point 27 in the file that documents it.
+        tests vacuous: a check that reports success without running is worse
+        than one that fails.
         """
         _refuse_on_undefined_names(self.cells)
         _refuse_on_structural_damage(self.cells, self.min_cells,
