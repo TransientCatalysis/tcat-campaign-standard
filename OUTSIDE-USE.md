@@ -1,9 +1,15 @@
 # Using the framework outside the collaboration
 
-For someone with read access to the TransientCatalysis repositories who wants the
-machinery for their own science, in their own GitHub account, in any domain. Electrochemistry
-is the running example; crystallization, bioelectrochemistry or anything with a measured
-response to a programmed input works the same way.
+For anyone who wants the machinery for their own science, in their own GitHub account, in
+any domain. The standards, the libraries and the tools are public; nobody has to grant you
+access. Electrochemistry is the running example; crystallization, bioelectrochemistry or
+anything with a measured response to a programmed input works the same way.
+
+**Want to see it run first?** [`tcat-campaign-synth-coox`](https://github.com/TransientCatalysis/tcat-campaign-synth-coox)
+is the worked example: a complete campaign on synthetic data, with executed notebooks that
+fit, reduce and design against a known model. Its README is one install block and two
+commands. [`examples/tutorial_04_the_real_thing.md`](examples/tutorial_04_the_real_thing.md)
+is a reading guide to it. Come back here when you want the same thing on your own data.
 
 **What you get:**
 - content-addressed results: the same computation always has the same id, on any machine;
@@ -15,8 +21,6 @@ response to a programmed input works the same way.
 **This is one-way.** You use the toolchain and the org gets nothing from you, with one
 exception:
 - No pull requests to the standards.
-- No uploads to the project's data platform (Dataerai).
-- No registration in `tcat-index`.
 
 **The exception is issues.** When the infrastructure gets in your way (a rule that assumes
 catalysis, an error that does not name the field, a doc that is wrong), open an issue on the
@@ -31,18 +35,34 @@ tells you whether you got it right.
 
 ## 1. Install
 
-Python 3.11. The repositories are private, so `git` needs credentials for github.com: a
-`gh auth login`, or a classic personal access token with `repo` scope.
+Python 3.11. Nothing here is on PyPI, and the repositories are public, so every line is a
+plain `pip install` from GitHub: no token, no login. **The order matters.** The packages
+depend on each other by name, and pip can only satisfy a name that is already installed.
 
 ```bash
 python3.11 -m venv .venv && source .venv/bin/activate      # or: uv venv --python 3.11
-pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git@main"
-pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git@main"
-pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git@main"
-# to get data into a store (it brings tcat-kinetics, numpy only):
-pip install "git+https://github.com/TransientCatalysis/tcat-kinetics.git@main" \
-            "git+https://github.com/TransientCatalysis/tcat-ingest.git@main"
+# 1. the three standards, in this order
+pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git"
+# 2. to get data into a store: the kinetics library (numpy only), then the ingest tool
+pip install "git+https://github.com/TransientCatalysis/tcat-kinetics.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-ingest.git"
 export TCAT_STORE=~/tcat-stores/my-study          # where results go; yours alone
+```
+
+That is all the rest of this page needs. The kinetics tools themselves (`tcat-fit`,
+`tcat-reduce`, `tcat-design`) are for surface microkinetics; if that is your science,
+install them after the lines above, again in order:
+
+```bash
+# third-party, pinned to a commit: its current head needs Python 3.12, and this stack runs on 3.11
+pip install "git+https://github.com/jkitchin/discopt-mkm@9e0af16189c4e1c7dfb90dc626062ddc31906e3f"
+pip install "tcat-kinetics[fit] @ git+https://github.com/TransientCatalysis/tcat-kinetics.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-spec.git"
+pip install "tcat-fit[fit] @ git+https://github.com/TransientCatalysis/tcat-fit.git"
+pip install "tcat-reduce[fit] @ git+https://github.com/TransientCatalysis/tcat-reduce.git"
+pip install "tcat-design[fit] @ git+https://github.com/TransientCatalysis/tcat-design.git"
 ```
 
 Commands you now have:
@@ -117,17 +137,19 @@ perturbation that no named protocol describes is a `custom` protocol.
 ## 3. Into the store
 
 ```bash
-tcat-ingest --manifest my-echem-data/manifests/run-001.json     # prints one id: canon-...
+tcat-ingest --manifest my-echem-data/manifests/run-001.json --converter csv     # prints one id: canon-...
 ```
+
+`--converter csv` is the generic converter: it takes a CSV that is already in the layout
+your `dataset` document declares, checks it against the declared channels, and copies it
+into the store. The default, `ms-csv`, is for one mass-spectrometer workbook export and is
+not what you want outside that instrument.
 
 The id is the handle every tool takes with `--in`. Inside a tool, `ctx.input_path(0)` is
 that artifact's directory. It holds `dataset.json` (your record: channels, protocol, schedule)
 and the data files at its root, by file name. The record's `files[].path` still names where
 they were in your spoke. Reading the `custom` protocol is your tool's job: no shared schedule
 evaluator exists yet.
-
-Known rough edge (tcat-ingest#9): there is no generic CSV converter yet. A non-MS CSV is
-copied unchanged but labelled `ms-csv`.
 
 ---
 
@@ -223,7 +245,8 @@ pip install -e ".[dev,notebook]"
    - `S.provenance(fit_id)` on every result from YOUR tools that you quote. It prints the
      `git_sha` that `check` requires. Do not call it on an org tool installed from `git+`
      (`tcat-ingest` above): a wheel records `git_sha: unknown`, and `check` refuses that.
-     Install an org tool editable from a clean clone if you need to quote its sha;
+     Install an org tool editable from a clean clone (`git clone`, then `pip install -e`)
+     if you need to quote its sha;
    - `S.claim("fitted tau, s", tau, lo, hi)` for every number the prose states;
    - `S.check_claims()` last.
 
@@ -256,12 +279,8 @@ To see where a result came from: `tcat-provenance --in <id>` shows its record, a
 
 ## 6. CI in your own account
 
-The skeletons' workflows install the toolchain from the org, which is private. Your account
-gets no org secrets, so add one repository secret to each repository:
-
-```bash
-gh secret set TCAT_HUB_TOKEN --repo <your-account>/<repo>   # a classic PAT, `repo` scope, from an account that can read the org
-```
+The skeletons' workflows install the toolchain from the org's public repositories, so CI
+in your account needs **no secret and no token** for them.
 
 | Repository | What CI runs |
 |---|---|
@@ -269,11 +288,25 @@ gh secret set TCAT_HUB_TOKEN --repo <your-account>/<repo>   # a classic PAT, `re
 | Tool spoke | `tcat-conform --declaration` and checks the declaration |
 | Campaign | installs `toolchain.txt`, then runs `tcat-campaign check` |
 
-**Which lines of `toolchain.txt` get the token.** Only two accounts: the org, and your own.
-`tcat-campaign init --owner <your-account>` writes your account into the campaign workflow's
-credential lines, so tools you keep in your own account install like the org's. Every other
-line (a solver on someone else's GitHub, say) installs first, in a step that holds no token,
-because installing a package runs its build code. Pin those to a commit.
+**The one case that needs a secret: a private repository of your own.** If your campaign's
+`toolchain.txt` names a tool you keep private in your account, CI cannot read it without a
+credential. Add one repository secret to the campaign:
+
+```bash
+gh secret set TCAT_HUB_TOKEN --repo <your-account>/<campaign>   # a token that can read YOUR private repositories
+```
+
+`tcat-campaign init --owner <your-account>` writes your account into the campaign
+workflow's credential lines, so the token is attached to URLs in the org and in your
+account and to nothing else. If everything you depend on is public, leave the secret
+unset: the workflow runs the same steps with an empty token, and a public repository does
+not ask for one.
+
+**Which lines of `toolchain.txt` are installed where.** Lines in the org or in your own
+account install in the step that may hold the token. Every other line (a solver on someone
+else's GitHub, say) installs first, in a step that holds no token, because installing a
+package runs its build code. Pin those to a commit, as the `discopt-mkm` line in section 1
+is pinned.
 
 If the campaign later moves into the org, delete your account's two `GIT_CONFIG_*_1` lines
 from `.github/workflows/campaign.yml` (and set `GIT_CONFIG_COUNT` back to 1): the org's
@@ -295,7 +328,6 @@ That is a conversation for then, not a cost now.
 
 ## Known rough edges (open issues)
 
-- tcat-ingest#9: no generic CSV converter.
 - tcat-tool-standard#16: the fingerprint index cannot yet trace a provenance digest to a commit.
 - tcat-tool-standard#17: `host` is recorded in provenance.
 - tcat-tool-standard#18: wheel installs mint durable artifacts with `unknown` sha.
