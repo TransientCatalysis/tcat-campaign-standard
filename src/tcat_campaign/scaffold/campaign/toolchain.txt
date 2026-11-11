@@ -1,7 +1,8 @@
-# The tools and libraries this study runs, one pip requirement per line. CI installs
-# them after the three standards, with TCAT_HUB_TOKEN available for repositories in
-# the TransientCatalysis org and in this campaign's own account. List the same
-# tools in campaign.json's `spokes` and `tcat-campaign pin .` records what ran.
+# The tools and libraries this study runs, one pip requirement per line, in dependency
+# order. CI installs them after the three standards. Public repositories need no
+# credential; TCAT_HUB_TOKEN is needed only for a PRIVATE repository this campaign
+# depends on, in the TransientCatalysis org or in this campaign's own account. List
+# the same tools in campaign.json's `spokes` and `tcat-campaign pin .` records what ran.
 #
 # Examples (uncomment or replace):
 # git+https://github.com/TransientCatalysis/tcat-ingest.git@main

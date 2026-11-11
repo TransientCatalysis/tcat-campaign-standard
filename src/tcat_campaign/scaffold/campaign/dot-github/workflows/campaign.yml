@@ -48,13 +48,17 @@ jobs:
 
       - name: Install the standards, the toolchain, and this campaign (from main)
         if: steps.frozen.outputs.frozen != 'true'
-        # Private repositories. Inside the org, the org-level TCAT_HUB_TOKEN secret
-        # grants read access. A campaign OUTSIDE the org (a personal account,
-        # `tcat-campaign init --owner`) gets no org secrets: give it a REPOSITORY
-        # secret of the same name, a classic PAT (`repo` scope) from an account that
-        # can read the org. The token is attached to the org, and to this campaign's
-        # own account when that is not the org (`init --owner` writes that line), and
-        # nowhere else; third-party toolchain lines were installed above, without it.
+        # The standards and the org's tools are PUBLIC and need no credential.
+        # TCAT_HUB_TOKEN is needed ONLY when this campaign depends on a PRIVATE
+        # repository: a private data spoke or tool in the org (the org-level secret
+        # covers it), or one in this campaign's own account (`tcat-campaign init
+        # --owner`: org secrets do not reach a personal account, so add a REPOSITORY
+        # secret of the same name, a token that can read that private repository).
+        # With the secret unset the token below is empty, and a public repository
+        # installs exactly the same. The token is attached to the org, and to this
+        # campaign's own account when that is not the org (`init --owner` writes that
+        # line), and nowhere else; third-party toolchain lines were installed above,
+        # without it.
         env:
           HUB_TOKEN: ${{ secrets.TCAT_HUB_TOKEN }}
           OWNER: ${{ github.repository_owner }}
@@ -92,7 +96,8 @@ jobs:
 
       - name: Install the frozen environment -- ours, at the frozen commits
         # --no-deps: every dependency came from the step above, so this step,
-        # which holds the token, resolves nothing third-party.
+        # which holds the token, resolves nothing third-party. The token matters
+        # only for a PRIVATE repository in the lock; public ones install without it.
         if: steps.frozen.outputs.frozen == 'true'
         env:
           LOCK: ${{ steps.frozen.outputs.lock }}
