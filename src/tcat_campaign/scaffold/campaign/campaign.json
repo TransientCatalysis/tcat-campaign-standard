@@ -1,5 +1,5 @@
 {
-  "schema_version": "0.3.0",
+  "schema_version": "0.9.0",
   "campaign_id": "replace-campaign-id",
   "title": "REPLACE -- what this study asks, in one line",
   "description": "REPLACE -- the data spokes and tool spokes it combines, and the milestone it serves.",

@@ -37,6 +37,12 @@ def test_init_materialises_a_campaign_whose_record_is_its_manifest(tmp_path):
     assert rc == 0
     record = json.loads((root / "campaign.json").read_text())
     assert record["campaign_id"] == "demo-study" and record["title"] == "Does the demo hold?"
+    from tcat_data import validate_campaign
+    from tcat_data.schema import CURRENT_SCHEMA_VERSION
+    assert record["schema_version"] == CURRENT_SCHEMA_VERSION, "a new record is written against the installed schema"
+    assert validate_campaign(record).ok
+    from tcat_data import org_files
+    assert org_files.drifted(root.resolve()) == [], "the five files the org security gate checks"
     assert not (root / ".tcat-spoke.json").exists(), "a campaign's manifest is its record"
     assert (root / "src" / "tcat_demo_study" / "session.py").is_file()
     assert (root / ".github" / "CODEOWNERS").is_file() and (root / ".tcat-fingerprint.json").is_file()
@@ -72,7 +78,8 @@ def test_a_campaign_in_a_personal_account_is_its_owners_and_still_installs_the_t
     assert "https://github.com/jdoe/crystal-study" in pyproject
     assert "github.com/TransientCatalysis/tcat-campaign-standard" in pyproject
     ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
-    assert "github.com/TransientCatalysis/tcat-data-standard" in ci and "REPOSITORY" in ci
+    assert "github.com/TransientCatalysis/${r}.git" in ci and "tcat-data-standard" in ci
+    assert "repository secret" in ci
     _git_init(root)
     problems = cli.check(root)
     assert problems and all(p.startswith("pin:") or "pins nothing" in p for p in problems), problems
@@ -85,13 +92,16 @@ def test_a_campaign_in_the_org_keeps_the_collaboration_line(tmp_path):
     assert 'repository-code: "https://github.com/TransientCatalysis/org-study"' in (root / "CITATION.cff").read_text()
 
 
-def _gate_problems(workflow_text: str) -> list[str]:
+def _gate_problems(workflow_text: str, owner: str = "TransientCatalysis") -> list[str]:
     """The org security gate's credential rule (TransientCatalysis/.github,
     security.yml), replayed on one workflow: no step may name a github.com account
-    other than the org in a URL while a token is in scope."""
+    other than the org, or the calling repository's own account, in a URL while a
+    token is in scope."""
     import re
 
     import yaml
+
+    first_party = {"github.com/transientcatalysis/", f"github.com/{owner.lower()}/"}
 
     doc = yaml.safe_load(workflow_text) or {}
     out = []
@@ -101,7 +111,8 @@ def _gate_problems(workflow_text: str) -> list[str]:
             env = {**(doc.get("env") or {}), **(job.get("env") or {}), **(step.get("env") or {})}
             secret = [k for k, v in env.items() if "secret" in str(v).lower() or "TOKEN" in k.upper()]
             third = [u for u in re.findall(r'(?:git\+)?https://[^\s"\']+', run)
-                     if "github.com/" in u and "github.com/TransientCatalysis/" not in u and "pip install" in run]
+                     if "github.com/" in u and not any(f in u.lower() for f in first_party)
+                     and "pip install" in run]
             if third and secret:
                 out.append(f"{step.get('name')}: {third[0]}")
     return out
@@ -134,3 +145,33 @@ def test_a_personal_campaign_attaches_the_token_to_its_owner_too(tmp_path):
     assert ci.count('@github.com/jdoe/.insteadOf"') == n_blocks
     assert ci.count("@github.com/TransientCatalysis/.insteadOf") == n_blocks
     assert "GIT_CONFIG_COUNT=1" not in ci
+    assert _gate_problems(ci, owner="jdoe") == [], "the gate runs in the owner's account too"
+
+
+def test_no_credential_is_built_from_an_empty_token(tmp_path):
+    """With no secret set (the public toolchain needs none), a URL carrying
+    `x-access-token:` and nothing after it is a failed login on a public
+    repository. Every credential use is guarded by a non-empty token."""
+    import re
+
+    root = tmp_path / "org-study"
+    assert cli.main(["init", str(root), "--answers", _answers(tmp_path, spoke_id="org-study", kind="campaign")]) == 0
+    ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
+    for step in re.split(r"\n      - ", ci):
+        if "x-access-token:${HUB_TOKEN}" in step:
+            assert '[ -n "${HUB_TOKEN:-}" ]' in step, step[:200]
+
+
+def test_the_campaign_skeleton_pins_its_actions_and_has_no_template_mode():
+    import re
+
+    from tcat_data import scaffold
+
+    root = scaffold.source("campaign")
+    org_gate = "TransientCatalysis/.github/.github/workflows/security.yml@main"
+    unpinned = [f"{wf.name}: {ref}" for wf in sorted((root / "dot-github" / "workflows").glob("*.yml"))
+                for ref in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", wf.read_text(encoding="utf-8"), re.M)
+                if ref != org_gate and not re.fullmatch(r"[\w.-]+/[\w./-]+@[0-9a-f]{40}", ref)]
+    assert unpinned == []
+    banned = re.compile(r"IS_TEMPLATE|tcat-campaign-template|--private|Team plan")
+    assert [p.name for p in root.rglob("*") if p.is_file() and banned.search(p.read_text(encoding="utf-8"))] == []
