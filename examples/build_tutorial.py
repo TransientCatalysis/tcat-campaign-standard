@@ -112,7 +112,7 @@ store = LocalStore(root, site="tutorial")
 common = ["--store", str(root)]
 
 manifest = str(we.STANDARD_EXAMPLES / "dataset-prbs-co-ox.json")
-print("store:   ", root)
+print("store:   ", root.name, "(a temporary directory)")
 print("dataset: ", Path(manifest).name)
 """)
 
@@ -392,8 +392,12 @@ nb.md("""
 """)
 
 nb.code("""
+import contextlib, io
 from tcat_tool.tools import store_cli
-print(we._capture(store_cli.main, ["--store", str(root), "ls", "--long"]))
+summary = io.StringIO()
+with contextlib.redirect_stderr(summary):
+    listing = we._capture(store_cli.main, ["--store", str(root), "ls", "--long"])
+print(listing + summary.getvalue().replace(str(root), "the store"))
 """)
 
 nb.md("""
