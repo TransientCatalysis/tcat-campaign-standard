@@ -5,12 +5,13 @@ chain printer, with the toy bodies from ``examples/worked_example.py``. So it
 tests the infrastructure end to end without pretending to test any science.
 
 This is the test that would catch the pieces drifting apart -- the contract, the
-store's atomicity, the id rule, the provenance schema, and the interpolation code
-all have to agree for it to pass.
+store's atomicity, the id rule, the provenance schema, and the mechanism-as-artifact
+input contract all have to agree for it to pass.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -55,6 +56,7 @@ def pipeline(tmp_path_factory):
     common = ["--store", str(root)]
 
     cal = worked_example._seed_calibration(store)
+    spec = worked_example._seed_spec(store)
     raw = worked_example._run(worked_example.INGEST, ["--manifest", manifest, *common])
     conc = worked_example._run(
         worked_example.CALIBRATE,
@@ -62,10 +64,10 @@ def pipeline(tmp_path_factory):
     )
     fit = worked_example._run(
         worked_example.FIT,
-        ["--in", conc, "--param", "model=lh-two-site", "--param", "method=laplace", *common],
+        ["--in", spec, "--in", conc, "--param", "model=microkinetic", "--param", "method=laplace", *common],
     )
     return {"root": root, "store": store, "manifest": manifest,
-            "cal": cal, "raw": raw, "conc": conc, "fit": fit}
+            "cal": cal, "spec": spec, "raw": raw, "conc": conc, "fit": fit}
 
 
 def test_the_pipeline_runs_end_to_end(pipeline):
@@ -98,7 +100,7 @@ def test_the_chain_reaches_raw_and_includes_the_calibration(pipeline):
             walk(child)
 
     walk(tree)
-    assert set(ids) == {pipeline["fit"], pipeline["conc"], pipeline["raw"], pipeline["cal"]}
+    assert set(ids) == {pipeline["fit"], pipeline["spec"], pipeline["conc"], pipeline["raw"], pipeline["cal"]}
     assert not any("missing" in n for n in [tree])
 
 
@@ -123,7 +125,8 @@ def test_rerunning_recomputes_nothing(pipeline):
     )
     fit = worked_example._run(
         worked_example.FIT,
-        ["--in", conc, "--param", "model=lh-two-site", "--param", "method=laplace", *common],
+        ["--in", pipeline["spec"], "--in", conc, "--param", "model=microkinetic",
+         "--param", "method=laplace", *common],
     )
 
     assert (raw, conc, fit) == (pipeline["raw"], pipeline["conc"], pipeline["fit"])
@@ -148,12 +151,13 @@ def test_changing_the_interpolation_rule_changes_the_artifact(pipeline):
 def test_a_revised_calibration_identifies_what_went_stale(pipeline):
     """The payoff of content addressing: swap one calibration id and the store can
     name exactly which downstream fits are now wrong."""
-    from tcat_tool.tools.provenance import _reverse_dependents
+    from tcat_tool.sdk.provenance import reverse_dependents
 
-    stale = _reverse_dependents(pipeline["store"], pipeline["cal"])
+    stale = reverse_dependents(pipeline["store"], pipeline["cal"])
     assert pipeline["conc"] in stale
     assert pipeline["fit"] in stale
     assert pipeline["raw"] not in stale, "the raw layer does not depend on a calibration"
+    assert pipeline["spec"] not in stale, "nor does the mechanism"
 
 
 def test_the_derived_trace_changed_quantity(pipeline):
@@ -208,3 +212,38 @@ def test_the_revised_calibration_can_be_seeded(tmp_path):
     original = worked_example._seed_calibration(store)
     revised = worked_example._seed_calibration(store, sensitivity_scale=1.1)
     assert revised != original and store.exists(revised)
+
+
+def test_the_fit_takes_a_microkinetic_mechanism_artifact_at_input_0(pipeline):
+    """The real tcat-fit's input contract: `model` names the FAMILY (a registry
+    value, `microkinetic`), and the mechanism is a content-addressed model-spec at
+    input 0 -- never a curated name such as the deprecated `lh-two-site`."""
+    from tcat_tool.sdk import Ensemble
+
+    record = pipeline["store"].provenance(pipeline["fit"])
+    assert record["parameters"]["model"] == "microkinetic"
+    assert record["inputs"] == [pipeline["spec"], pipeline["conc"]]
+    spec = json.loads((pipeline["store"].get(pipeline["spec"]) / "spec.json").read_text(encoding="utf-8"))
+    assert spec["family"] == "microkinetic"
+    names = Ensemble.read(pipeline["store"].get(pipeline["fit"])).parameter_names
+    assert names == [f"log10_{p['name']}" for p in spec["free_parameters"]]
+
+
+def test_a_model_family_the_mechanism_does_not_belong_to_is_refused(pipeline, capsys):
+    rc = worked_example.FIT.main(["--in", pipeline["spec"], "--in", pipeline["conc"],
+                                  "--param", "model=neural-ode", "--param", "method=laplace",
+                                  "--store", str(pipeline["root"])])
+    assert rc == 2
+    assert "--param model='neural-ode' does not match the spec's family 'microkinetic'" in capsys.readouterr().err
+
+
+def test_linear_interpolation_blends_two_entries_and_holds_outside_them():
+    """The toy rule the example calibrates with, now that the SDK no longer ships one."""
+    entries = [{"valid_from": "2026-01-01T00:00:00Z", "channels": {"m44": {"sensitivity": 1.0}}},
+               {"valid_from": "2026-01-03T00:00:00Z", "channels": {"m44": {"sensitivity": 3.0}}}]
+    mid = worked_example._calibration_entry("linear", entries, "2026-01-02T00:00:00Z")
+    assert mid["channels"]["m44"]["sensitivity"] == pytest.approx(2.0)
+    held = worked_example._calibration_entry("hold_constant", entries, "2026-01-02T00:00:00Z")
+    assert held["channels"]["m44"]["sensitivity"] == 1.0
+    after = worked_example._calibration_entry("linear", entries, "2026-01-05T00:00:00Z")
+    assert after["channels"]["m44"]["sensitivity"] == 3.0

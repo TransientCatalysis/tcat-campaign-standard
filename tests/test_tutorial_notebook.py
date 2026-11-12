@@ -134,3 +134,14 @@ def test_a_committed_tutorial_records_a_recoverable_git_sha(part):
         "check the builder executes from a temp file rather than writing the "
         "tracked .ipynb first."
     )
+
+
+def test_the_tutorials_fit_the_microkinetic_family_never_a_deprecated_mechanism_name(part):
+    """`lh-two-site` is a deprecated registry entry: a mechanism once registered as
+    a name. The tutorials teach the current contract -- `model=microkinetic` names
+    the family and the mechanism is a model-spec artifact at the fit's input 0."""
+    name, notebook = part
+    source = "\n".join("".join(c["source"]) for c in notebook["cells"] if c["cell_type"] == "code")
+    assert "model=lh-two-site" not in source, f"{name} fits the deprecated `lh-two-site`"
+    if name.startswith("tutorial_01"):
+        assert "model=microkinetic" in source and "_seed_spec" in source
