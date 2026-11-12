@@ -44,7 +44,7 @@ def pins(record: dict) -> list[dict]:
 def tool_identity(command: str) -> str | None:
     """`<command> --version` as `<version>+<digest8>`, or None when the command does
     not answer in the contract's form (not installed, or pre-0.2.0)."""
-    from tcat_tool.tools.diagram import command_identity
+    from tcat_tool.sdk.identity import command_identity
 
     return command_identity(command)
 
