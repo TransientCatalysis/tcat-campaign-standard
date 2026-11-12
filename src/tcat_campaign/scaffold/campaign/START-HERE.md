@@ -7,9 +7,11 @@ campaign depends on it.
 
 1. **`tcat-campaign init <your-repo>`** (= `tcat-spoke init --kind campaign`) has written this
    skeleton. Install the standards, then each tool and library you run, then
-   `pip install -e ".[dev,notebook]"`. Install a tool you will quote from a COMMITTED git
-   checkout (`pip install -e <checkout>`): a wheel install records `git_sha: unknown`, which
-   `check` refuses.
+   `pip install -e ".[dev,notebook]"`. Install each tool you will quote from a commit: a
+   `name @ git+https://...@<sha>` requirement (the wheel built from it records that commit)
+   or an editable install of a COMMITTED checkout. Only a tool deposited by hand (a copied
+   tree, a wheel built outside a git checkout) records `git_sha: unknown`, which `check`
+   refuses.
 2. **Fill `campaign.json`**: id, title, description, the data spoke(s) by name, the tools and
    libraries you run as `{"name": ..., "kind": "tool"|"library"}` entries, and the same tools
    in **`toolchain.txt`** (how CI installs them). Then `tcat-campaign pin .` -- it records the
