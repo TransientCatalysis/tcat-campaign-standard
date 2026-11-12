@@ -122,3 +122,14 @@ def test_an_uncommitted_package_in_the_toolchain_refuses_the_run(tmp_path, monke
     (pkg / "science.py").write_text("x = 1\n")
     git_sha.cache_clear()
     kit.refuse_if_dirty()                       # dirt outside the package: not the code
+
+
+def test_the_kit_carries_one_name_per_guard_and_no_legacy_aliases():
+    """The underscore aliases older builders imported, and a `here` argument that
+    was accepted and ignored, made two spellings of each guard; a builder reading
+    the ignored argument could believe it scoped the check."""
+    import inspect
+
+    for legacy in ("_refuse_if_dirty", "_source_fingerprint", "_refuse_if_source_moved"):
+        assert not hasattr(kit, legacy), legacy
+    assert list(inspect.signature(kit.refuse_if_dirty).parameters) == []
