@@ -1,20 +1,32 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "tcat-campaign-standard"
-version = "0.4.0"
+dynamic = ["version"]
 description = "What a valid campaign is: the record as lockfile, the notebook kit and claim register, and tcat-campaign check."
 readme = "README.md"
 requires-python = ">=3.11"
-license = { text = "MIT" }
+license = "MIT"
+license-files = ["LICENSE"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
 authors = [{ name = "A. J. Medford", email = "ajm@gatech.edu" }]
 # The other two standards. Dependency direction is one way: campaign -> tool ->
-# data, never back. Neither is on PyPI; install from git (CI shows the order).
+# data, never back. Neither is on PyPI yet; install from git at a release tag.
 dependencies = [
-    "tcat-data-standard>=0.9",
-    "tcat-tool-standard>=0.5",
+    "tcat-data-standard>=0.12,<1",
+    "tcat-tool-standard>=0.7,<1",
 ]
 
 [project.optional-dependencies]
@@ -30,7 +42,11 @@ Homepage = "https://github.com/TransientCatalysis/tcat-campaign-standard"
 "Data standard" = "https://github.com/TransientCatalysis/tcat-data-standard"
 
 [tool.setuptools.package-data]
-tcat_campaign = ["scaffold/**/*", "scaffold/**/*.*"]
+tcat_campaign = ["_tcat_build.json", "scaffold/**/*", "scaffold/**/*.*"]
+
+[tool.setuptools.dynamic]
+# One source of truth: the package's own `__version__`, read without importing it.
+version = { attr = "tcat_campaign.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
