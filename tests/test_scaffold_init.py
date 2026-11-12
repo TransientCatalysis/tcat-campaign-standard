@@ -20,6 +20,14 @@ def _answers(tmp_path, **fields):
 from tcat_campaign import cli
 
 
+def _git_init(root: Path) -> None:
+    """A campaign is a repository: `check` lists the COMMITTED notebooks through git
+    and fails when git cannot answer, so the skeleton is checked as a repository."""
+    import subprocess
+
+    subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+
+
 def test_init_materialises_a_campaign_whose_record_is_its_manifest(tmp_path):
     """`tcat-campaign init` (= tcat-spoke init --kind campaign): campaign.json filled,
     the example package renamed, CODEOWNERS and fingerprint written, and `check`
@@ -33,6 +41,7 @@ def test_init_materialises_a_campaign_whose_record_is_its_manifest(tmp_path):
     assert (root / "src" / "tcat_demo_study" / "session.py").is_file()
     assert (root / ".github" / "CODEOWNERS").is_file() and (root / ".tcat-fingerprint.json").is_file()
     assert 'name = "demo-study"' in (root / "pyproject.toml").read_text()
+    _git_init(root)
     problems = cli.check(root)
     # Every finding is about the pins -- none listed yet (the skeleton names no
     # tools; each study lists its own), unwritten, or naming a tool this
@@ -64,6 +73,7 @@ def test_a_campaign_in_a_personal_account_is_its_owners_and_still_installs_the_t
     assert "github.com/TransientCatalysis/tcat-campaign-standard" in pyproject
     ci = (root / ".github" / "workflows" / "campaign.yml").read_text()
     assert "github.com/TransientCatalysis/tcat-data-standard" in ci and "REPOSITORY" in ci
+    _git_init(root)
     problems = cli.check(root)
     assert problems and all(p.startswith("pin:") or "pins nothing" in p for p in problems), problems
 

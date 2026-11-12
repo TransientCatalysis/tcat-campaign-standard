@@ -13,9 +13,16 @@ repository, which for a canonical tool implementation is also its command
 from __future__ import annotations
 
 import json
+import re
+import shutil
 from pathlib import Path
 
 RECORD = "campaign.json"
+
+#: What a pin's `name` may be. A tool pin's name is RUN (`<name> --version`), so a
+#: name that is a path (`./pipeline/x`) or carries shell syntax would execute a file
+#: the record chose. A repository / command name is lower-case words and hyphens.
+PIN_NAME = re.compile(r"^[a-z][a-z0-9-]*$")
 
 
 def load(root: Path) -> dict:
@@ -36,6 +43,16 @@ def validation_problems(record: dict) -> list[str]:
     return [] if report.ok else [str(e) for e in report.errors]
 
 
+def name_problems(record: dict) -> list[str]:
+    """Every pin whose `name` is not a command name, by position."""
+    problems = []
+    for i, entry in enumerate(record.get("spokes", []) or []):
+        if isinstance(entry, dict) and not PIN_NAME.match(str(entry.get("name", ""))):
+            problems.append(f"spokes[{i}].name {entry.get('name')!r} is not a repository or command name "
+                            f"(must match {PIN_NAME.pattern}); it is never executed")
+    return problems
+
+
 def pins(record: dict) -> list[dict]:
     """The object entries of `spokes`: what the campaign pins."""
     return [e for e in record.get("spokes", []) or [] if isinstance(e, dict)]
@@ -43,10 +60,19 @@ def pins(record: dict) -> list[dict]:
 
 def tool_identity(command: str) -> str | None:
     """`<command> --version` as `<version>+<digest8>`, or None when the command does
-    not answer in the contract's form (not installed, or pre-0.2.0)."""
+    not answer in the contract's form (not installed, or pre-0.2.0).
+
+    Only a command NAME is run, and only as `shutil.which` resolves it on PATH: the
+    record is data, and a name that is a path would otherwise execute whatever file
+    it points at."""
     from tcat_tool.sdk.identity import command_identity
 
-    return command_identity(command)
+    if not PIN_NAME.match(command):
+        return None
+    resolved = shutil.which(command)
+    if resolved is None:
+        return None
+    return command_identity(resolved)
 
 
 def library_identity(package: str) -> str | None:
@@ -75,6 +101,8 @@ def pin_problems(record: dict) -> list[str]:
         if pin.get("kind") == "data":
             continue
         want = f"{pin.get('version', '?')}+{(pin.get('digest') or '')[:8]}"
+        if not PIN_NAME.match(str(pin.get("name", ""))):
+            continue                       # named by name_problems; never executed
         have = installed_identity(pin)
         if have is None:
             problems.append(f"{pin['name']}: pinned {want}, not installed (or does not answer --version)")
@@ -177,8 +205,20 @@ def store_problems(record: dict, store, seeds: list | None = None, held: set | N
         provenance = store.stat(aid).provenance or {}
         tool = provenance.get("tool") or {}
         have = recorded_identity(tool)
+        covering = [p for p in tool_pins if p["name"] in (tool.get("name"), tool.get("spoke"))]
+        # Two ways an artifact used to pass by not being looked at: its tool is in
+        # no pin, so there is nothing to compare it with; or its record carries no
+        # source digest, so there is nothing to compare. Either way the lineage is
+        # NOT AUDITABLE, and saying nothing read as "audited and fine".
+        if not have:
+            problems.append(f"{aid}: not auditable -- its record carries no tool source_digest (a manual "
+                            f"deposit, or a tool from before contract 0.2.0){via}")
+        elif not covering:
+            problems.append(f"{aid}: not auditable -- produced by {tool.get('name') or '?'}"
+                            f"{' (' + tool['spoke'] + ')' if tool.get('spoke') else ''}, which the campaign "
+                            f"does not pin{via}. Pin it (`tcat-campaign pin` after adding it to `spokes`).")
         if have:
-            for pin in tool_pins:
+            for pin in covering:
                 if pin["name"] not in (tool.get("name"), tool.get("spoke")):
                     continue
                 want = f"{pin.get('version')}+{pin['digest'][:8]}"

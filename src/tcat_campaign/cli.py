@@ -29,9 +29,25 @@ from . import record as rec
 UNRECOVERABLE = ("dirty", "unknown")
 
 
+class NotebookListingError(RuntimeError):
+    """`git ls-files` could not list the committed notebooks, so none were checked."""
+
+
 def committed_notebooks(root: Path) -> list[Path]:
-    out = subprocess.run(["git", "ls-files", "*.ipynb", "**/*.ipynb"], cwd=root, capture_output=True, text=True)
-    return sorted({root / line for line in out.stdout.split() if line.strip()})
+    """Every notebook git tracks under `root`.
+
+    Raises when git cannot answer (not a repository, git missing): an empty answer
+    there used to read as "0 committed notebook(s) clean", a check that passed
+    without looking at anything.
+    """
+    try:
+        out = subprocess.run(["git", "ls-files", "-z", "*.ipynb", "**/*.ipynb"], cwd=root,
+                             capture_output=True, text=True)
+    except OSError as exc:
+        raise NotebookListingError(f"git could not be run in {root}: {exc}") from None
+    if out.returncode != 0:
+        raise NotebookListingError(f"`git ls-files` failed in {root}: {out.stderr.strip() or out.returncode}")
+    return sorted({root / line for line in out.stdout.split("\0") if line.strip()})
 
 
 def notebook_shas(path: Path) -> list[str]:
@@ -135,6 +151,7 @@ def check(root: Path, store: str | None = None, seeds: list | None = None,
     except FileNotFoundError as exc:
         return [str(exc)]
     problems += [f"campaign.json: {p}" for p in rec.validation_problems(record)]
+    problems += [f"campaign.json: {p}" for p in rec.name_problems(record)]
     if not rec.pins(record):
         problems.append("campaign.json: pins nothing -- `spokes` has no {name, version, digest} entry, so the "
                         "record cannot say which code produced this study")
@@ -156,7 +173,12 @@ def check(root: Path, store: str | None = None, seeds: list | None = None,
         problems += [f"artifact: {p}" for p in rec.store_problems_at(record, store, seeds=seeds, held=held_ids)]
     problems += [f"{f}: defines a Tool; a campaign implements no tool (that is a tool spoke)" for f in tool_definitions(root)]
     top = Path(root).resolve()
-    committed = {p.resolve().relative_to(top).as_posix(): p.resolve() for p in committed_notebooks(root)}
+    try:
+        listed = committed_notebooks(root)
+    except NotebookListingError as exc:
+        problems.append(f"notebook: {exc} -- no committed notebook was checked")
+        listed = []
+    committed = {p.resolve().relative_to(top).as_posix(): p.resolve() for p in listed}
     for rel in sorted(set(held) - set(committed)):
         problems.append(f"campaign.json: holds {rel}, which is not a committed notebook")
     for rel, nb in committed.items():
@@ -200,6 +222,10 @@ def main(argv=None) -> int:
     f.add_argument("--reason", required=True, help="why: published, dormant, too expensive to keep re-running")
     f.add_argument("--status", default="complete", choices=["complete", "abandoned"])
     f.add_argument("--by", help="who decided")
+    f.add_argument("--store", default=os.environ.get("TCAT_STORE"),
+                   help="resolve the artifacts the record names and check they were produced by the "
+                        "pinned toolchain before freezing (default: $TCAT_STORE). Without it that half "
+                        "of the check is SKIPPED, and freeze says so.")
     u = sub.add_parser("unfreeze", help="track main again (recorded; refused in place when published)")
     u.add_argument("root", nargs="?", default=".")
     u.add_argument("--reason", required=True)
@@ -227,8 +253,14 @@ def main(argv=None) -> int:
     root = Path(args.root).resolve()
     try:
         if args.command == "freeze":
-            block = lifecycle.freeze(root, args.reason, status=args.status, by=args.by)
-            print(f"frozen {block['date']}; environment lock written to {block['environment']}. "
+            if not args.store:
+                print("tcat-campaign freeze: ARTIFACT REFS NOT RESOLVED (no --store and no TCAT_STORE): "
+                      "the record's artifacts were NOT audited against the pins before freezing. Pass "
+                      "--store to audit them.", file=sys.stderr)
+            block = lifecycle.freeze(root, args.reason, status=args.status, by=args.by, store=args.store)
+            audited = (f"artifacts audited against {args.store}" if args.store
+                       else "artifacts NOT audited (no store)")
+            print(f"frozen {block['date']}; {audited}; environment lock written to {block['environment']}. "
                   f"Commit {rec.RECORD} and {block['environment']} together.")
             return 0
         if args.command == "unfreeze":

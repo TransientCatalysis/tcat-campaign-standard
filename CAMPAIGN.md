@@ -30,7 +30,9 @@ is an object pins an identity the study ran with,
 
 `name` is the repository; for the canonical implementation of a declared tool that is also its
 command, and `tcat-campaign check` asks `<name> --version` and requires `<version>+<digest8>` to
-match. A `library` pin is checked against the installed package. A data spoke is named as a
+match. A pin's `name` must match `^[a-z][a-z0-9-]*$` and is run only as `shutil.which` resolves
+it on `PATH`, so a record can never make `check` execute a file by path. A `library` pin is checked
+against the installed package. A data spoke is named as a
 bare string; it has no version to pin. `tcat-campaign pin` rewrites the pins from the installed
 toolchain -- run it, and commit the record, in the same commit as any change to what the
 campaign installs. **A record that pins some tools and not others is incomplete, and `check`
@@ -110,13 +112,19 @@ was found.
 
 ## 7. `tcat-campaign check`
 
-Fails, by item, when: `campaign.json` is missing or invalid; it pins nothing; a pin is not the
-installed identity (or is pinned without a digest); a file under `src/` defines a `Tool`; a
-committed notebook has un-run code cells, error outputs, an `@dirty` identity, no `git_sha` in
+Fails, by item, when: `campaign.json` is missing or invalid; it pins nothing; a pin's name is not
+a command name; a pin is not the installed identity (or is pinned without a digest); a file under
+`src/` defines a `Tool`; git cannot list the committed notebooks (outside a repository, `check`
+fails rather than reporting none); a committed notebook has un-run code cells, error outputs, an `@dirty` identity, no `git_sha` in
 its outputs, or a `git_sha` of `dirty`/`unknown`; a committed notebook records a pinned tool at an
 identity other than the pin (it was executed against code the lockfile does not name), unless
 the notebook is HELD and ran on exactly its held identities; a hold names a notebook that is not
-committed; a FROZEN campaign's environment lock is missing; the fingerprint index is stale. Run
+committed; a FROZEN campaign's environment lock is missing; the fingerprint index is stale. With
+`--store` (or `$TCAT_STORE`) it also walks every artifact the record names and their lineage, and
+fails on one recorded at an identity other than the pin, one missing from the store, and one that is
+**not auditable**: produced by a tool the campaign does not pin, or recorded with no
+`source_digest`. Seeds are reported, not audited. Without a store that half is skipped and the
+summary says so. Run
 it in CI after installing the pinned toolchain -- or, for a frozen campaign, its environment lock.
 
 ## 8. Freezing and holding
@@ -128,7 +136,9 @@ refactor moved a digest. Two recorded decisions relax it (schema 0.7.0, PI 2026-
 weakens what `check` guarantees: every exhibit ran on exactly the code the record names.
 
 **Freeze** (`tcat-campaign freeze --reason "..."`). The whole campaign is checked against its own
-pins, never `main`. Freezing requires a campaign that passes `check` and holds nothing, sets
+pins, never `main`. Freezing requires a campaign that passes `check` and holds nothing (with
+`--store`, or `$TCAT_STORE`, the artifact audit runs too; without a store freeze says loudly that
+the record's artifacts were not audited), sets
 `status` to `complete` (or `abandoned`), and writes `frozen-environment.txt`: the commit of every
 TransientCatalysis package and the version of every third-party one, so the code can be installed
 again after `main` has moved on. Commit both together. From then on:
@@ -140,6 +150,7 @@ again after `main` has moved on. Commit both together. From then on:
 - A pull request may change prose, licensing and CI (`*.md`, `docs/`, `LICENSE`, `CITATION.cff`,
   `.github/`) and how the record describes itself (`title`, `description`, `notes`, `milestone`,
   `maturity`). Anything else is the study's science, and `tcat-campaign frozen-diff` refuses it.
+  A `--base` that does not resolve (a shallow checkout) fails rather than passing unread.
 
 **Unfreeze** (`tcat-campaign unfreeze --reason "..."`) in the same pull request as the change that
 needs it. Status returns to `active`, the lock is deleted, and the note records both decisions; then
