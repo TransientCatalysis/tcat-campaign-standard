@@ -1,5 +1,7 @@
 # tcat-campaign-standard
 
+**tcat** stands for **Traceable Campaigns, Artifacts and Tools** (born from transient catalysis).
+
 **What a valid campaign is.** The third standard of the framework: `tcat-data-standard` says what
 a valid record is, `tcat-tool-standard` what a valid tool is, and this one what a valid
 **study** is -- a repository that combines data spokes and tool spokes into science and
