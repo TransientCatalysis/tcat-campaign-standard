@@ -283,7 +283,7 @@ def refuse_if_toolchain_moved(before: str) -> None:
         )
 
 
-def refuse_if_dirty(here=None) -> None:
+def refuse_if_dirty() -> None:
     """Refuse to execute while any code the run can execute is uncommitted.
 
     A tool records `git_sha: dirty` whenever its package has uncommitted changes,
@@ -296,8 +296,7 @@ def refuse_if_dirty(here=None) -> None:
     Scoped to each package's own directory in its own repository: a tracked
     notebook written by a sibling builder refuses nothing. Also refuses a stale
     fingerprint index in any of those repositories, because the identities this
-    run mints carry digests nobody could then trace back to a commit. `here` is
-    accepted and ignored so older builders that passed their location still run.
+    run mints carry digests nobody could then trace back to a commit.
     """
     from tcat_data.spoke import check_fingerprint
     from tcat_tool.version import git_sha
@@ -306,7 +305,7 @@ def refuse_if_dirty(here=None) -> None:
     for pkg, where in installed_tcat_packages().items():
         repo = _repo_of(where)
         if repo is None:
-            continue  # a wheel: nothing there to be dirty, and durable is right
+            continue  # a wheel: no working tree that could be dirty
         sha = git_sha(str(repo), paths=(str(where),))
         if sha == "dirty":
             problems.append(f"  {pkg}: uncommitted changes under {where}")
@@ -323,11 +322,6 @@ def refuse_if_dirty(here=None) -> None:
             "while this runs."
         )
 
-
-# Older builders imported these names from the campaign's kit.
-_refuse_if_dirty = refuse_if_dirty
-_source_fingerprint = lambda here=None: toolchain_fingerprint()  # noqa: E731
-_refuse_if_source_moved = lambda here, before: refuse_if_toolchain_moved(before)  # noqa: E731
 
 
 def _document(source_cells) -> dict:
@@ -385,7 +379,8 @@ class Notebook:
 
         Runs on the authoring path too, deliberately: leaving these behind the
         `--no-execute` return made that path check nothing and silently made two
-        tests vacuous, which is fragile point 27 in the file that documents it.
+        tests vacuous: a check that reports success without running is worse
+        than one that fails.
         """
         _refuse_on_undefined_names(self.cells)
         _refuse_on_structural_damage(self.cells, self.min_cells,
@@ -409,8 +404,7 @@ class Notebook:
             # NOT to the target. The committed notebook is the EXECUTED
             # artifact, and an un-executed document written over it is
             # indistinguishable from a killed build; `git add -A` then commits
-            # an empty notebook over a good exhibit (fragile 30, incident
-            # 7807f03).
+            # an empty notebook over a good exhibit (it happened once).
             self.check()
             draft = self.target.with_suffix(".draft.ipynb")
             draft.write_text(document, encoding="utf-8")

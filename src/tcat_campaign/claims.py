@@ -25,7 +25,7 @@ class ClaimRegister:
         # the value, claim(x, len(v), len(v), len(v)), and at run time the two are
         # indistinguishable (both arrive as 3.0 == 3.0 == 3.0). Only a scan of the
         # builder's source can tell them apart, so that check belongs in a
-        # campaign's tests (tcat-campaign-coox has one), not here. A runtime
+        # campaign's tests (the first campaign has one), not here. A runtime
         # refusal here broke four correct notebooks on 2026-09-09.
         value = float(value)
         self.claims.append({"claim": what, "computed": value, "band": f"[{lo}, {hi}]",

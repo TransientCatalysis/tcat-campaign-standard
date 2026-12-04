@@ -3,8 +3,8 @@
   "format": 2,
   "packages": {
     "tcat_campaign": {
-      "version": "0.4.0",
-      "digest": "1b584aee2fda901d1dfd4272dd16e276ce725e2a41878da8eedfb953ad6db99a",
+      "version": "0.5.0",
+      "digest": "68585926380cd133c36d298814b5ca775d1026a4d2042c38f55fe98118768533",
       "files": 6
     }
   }

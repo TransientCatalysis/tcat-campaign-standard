@@ -8,201 +8,196 @@ does), [part 2](tutorial_02_the_shape.ipynb) (why it is shaped that way),
 
 ## Why this part is not a notebook
 
-Parts 1–3 run on your laptop in twenty minutes on synthetic data. This one cannot,
-and pretending otherwise would waste your afternoon:
+Parts 1–3 run toy tools: `worked_example.py` has the right contract and bodies
+that mean nothing. This part is about the real ones (`tcat-spec`, `tcat-ingest`,
+`tcat-fit`, `tcat-reduce`, `tcat-design`) doing real numerical work, and the
+notebooks that show it **already exist, executed, with their outputs
+committed.** Another notebook re-running them here would be a slower copy.
 
-- it needs **`tcat-data-psu-coox`**, which holds unreleased PSU data and is
-  private to the org;
-- cold, the four demonstration notebooks measured **7 s, 5 min, 40 min and
-  44 min** on 2026-09-08, and the axial reproduction behind them cost days of
-  compute that were run once, unattended;
-- and the notebooks it points at **already exist, executed, with their outputs
-  committed.** Another notebook re-running them would be a slower copy.
+So this is a reading guide to a complete **campaign**:
+[`tcat-campaign-synth-coox`](https://github.com/TransientCatalysis/tcat-campaign-synth-coox).
+It is public, it needs nobody's permission and nobody's data, and its README is
+one install block and two commands if you would rather run it than read it. The
+first notebook takes a few minutes; the second reuses the first one's fit.
 
-So this is a reading guide to the first **campaign**. Its `campaign.json` is the
-place to start: it pins the identity of every tool and library the study ran with
-(`tcat-kinetics`, `tcat-fit`, `tcat-design`, `tcat-calibrate-ms`, `tcat-spec`,
-`tcat-ingest`, `tcat-report`), names its headline artifacts, and `tcat-campaign
-check .` in its CI refuses when the installed toolchain is not the pinned one or
-a committed notebook was executed against something else. Everything below is in
-[`tcat-campaign-coox/examples/`](https://github.com/TransientCatalysis/tcat-campaign-coox/tree/main/examples):
-**five committed notebooks, and four builders whose executed output is
-deliberately absent** — and the reasons the four are absent are not the same
-reason, which turns out to be the most useful thing in this part.
+"The real thing" here means the real tools and a real campaign record. The
+**data is synthetic, on purpose**, and the next section is why that makes it the
+better first example.
 
 ---
 
-## What changes when the data is real
+## Why the first campaign you read is on synthetic data
 
-Everything in parts 1–3 stays true. What arrives on top is that **real data is
-not clean, and the framework's job is to make that visible rather than to hide
-it.** Three things the PSU corpus turned up, each of which became a schema
-feature:
+The data spoke is
+[`tcat-data-synth-coox`](https://github.com/TransientCatalysis/tcat-data-synth-coox):
+six PRBS CO-oxidation runs at three temperatures, simulated from a three-step
+microkinetic model whose constants are recorded beside the traces in
+`truth/truth.json`. Every byte is written by one script, and `--check` on that
+script fails if a committed file would change.
 
-**The instrument does not record what you think it records.** The canonical layer
-here is **raw ion counts**, not the mole fractions the workbook exports. The
-four-stage sensor model between them — cracking deconvolution, pressure
-normalisation, a CO-tracking baseline, a linear sensitivity — is applied by
-`tcat-calibrate` and verified by re-deriving the workbook's own numbers:
-**130,537 of 130,560 values bit-identical across 26 runs**, 23 within one unit in
-the last place, none worse. Bit precision rather than a tolerance, because a
-wrong cracking fraction or a stage applied in the wrong order produces
-differences orders of magnitude larger — there is nowhere for one to hide.
+That buys the one thing no measured dataset can: **the campaign can compare what
+the tools report with what is actually true.** A fit to measured data can be
+good, certified and converged, and you still cannot say whether its constants
+are right. Here you can, and the notebooks do.
 
-**A recorded number may be a bound rather than a measurement.** 18.4% of the CO₂
-channel is a **clamp at zero** applied upstream, and once written to a CSV it is
-indistinguishable from a real observation — so a least-squares fit treats every
-one of them as exact. Channels now carry a `censoring` block, and whether the
-clamp is applied is a hashed parameter. The measured cost: about a factor of two
-in median interval width, and one identifiable constant out of forty.
-
-**The workbook declares one number and applies another.** `CO→O` appears as
-0.005905 in a parameter cell and 0.0106 hard-coded in 32,711 of 32,737 formula
-rows. The chain is read from the **formulas**, and the declared value is
-preserved under `declared_unused` for PSU to rule on rather than silently
-transcribed.
-
-None of those three were anticipated. They were found by reading the raw layer,
-and each is now something the schema can express — which is the actual argument
-for having a schema.
+It also keeps the example honest. The data spoke's README says, before anyone
+fits anything, what this experiment can determine: CO adsorption stays at
+equilibrium and adsorbed oxygen never accumulates, so the traces fix **two
+combinations** of the six rate constants and little else. The example was chosen
+to show the tools saying so. A demonstration in which every constant comes back
+tight would teach the wrong lesson about transient data.
 
 ---
 
-## The five notebooks, and the one distinction to read them by
+## Start with `campaign.json`
 
-**They divide by REACTOR MODEL, and that division is also the division between
-"read this to learn the tools" and "quote this number".** Get that wrong and
-everything else in the directory is misleading.
+A campaign is a record before it is a set of notebooks. `campaign.json` names
+the data spoke the study reads, and **pins the identity of every tool and
+library it ran with** (`tcat-kinetics`, `tcat-spec`, `tcat-ingest`, `tcat-fit`,
+`tcat-reduce`, `tcat-design`), each as a contract version plus a digest of the
+source. That is part 1's "identity derives from the source" turned into a
+lockfile: `tcat-campaign check .` refuses when the installed toolchain is not
+the pinned one, or when a committed notebook was executed against something
+else.
 
-Four of them use the **differential (gradientless)** reactor: the fast model,
-and the inaccurate one. Each runs in minutes, so the subject can be *what each
-tool takes, returns and refuses* rather than what the rate constants are.
+Three more files finish the picture, and each is small enough to read whole:
 
-| | notebook | what it is for |
+| File | What it is |
+|---|---|
+| `specs/model-spec-co-ox-3step-lh.json` | The hypothesis: three steps, six constants, a reasoned bound on each. A mechanism is an artifact, never code. |
+| `src/tcat_campaign_synth_coox/session.py` | The recipe: one method per tool call, each returning the id the tool printed. It implements no tool; `check` refuses a campaign that does. |
+| `toolchain.txt` | The same tools as pip lines, which is how CI installs them. The one third-party line is pinned to a commit. |
+
+Read `session.py` with part 1 open beside it. `spec`, `ingest`, `fit`, `reduce`
+and `design` are each one `subprocess` call to an installed command, and that is
+all a campaign's code ever is.
+
+---
+
+## The two notebooks
+
+Both are built from `examples/build_*.py`. Edit the builder, never the notebook:
+the same rule, and the same kit, as the tutorials you have just read.
+
+| | notebook | the question it answers |
 |---|---|---|
-| 1 | [`01_ingest.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-coox/blob/main/examples/01_ingest.ipynb) | Workbook → raw counts → calibrated channel. Part 1's notebook with the toys removed: real ingest, the real four-stage calibration and its bit-exact regression, and the CO₂ clamp measured rather than described. |
-| 2 | [`02_solve.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-coox/blob/main/examples/02_solve.ipynb) | The forward model at a **fixed** parameter vector, so the only variable is the solver — three of them, and the difference between *converged* and *right*. Nothing is fitted. |
-| 3 | [`03_fit.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-coox/blob/main/examples/03_fit.ipynb) | What `tcat-fit` returns, and the much harder question of what may be claimed about it: a fit can be certified, converged, and still the wrong optimum. |
-| 4 | [`04_design.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-coox/blob/main/examples/04_design.ipynb) | Which experiment to run next, for which question, and what the criterion refuses to promise. It opens on a joint fit with 17 free parameters and **rank 2** — which is the condition under which designing the next run is worth the trouble. |
+| 1 | [`01_fit.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-synth-coox/blob/main/examples/01_fit.ipynb) | Can the tools recover a known model? |
+| 2 | [`02_design_and_reduce.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-synth-coox/blob/main/examples/02_design_and_reduce.ipynb) | What do you do with a fit the data cannot fully determine? |
 
-The fifth models the bed:
+### Notebook 1: spec → ingest → fit
 
-| | notebook | what it is for |
-|---|---|---|
-| — | [`psu_reproduction.ipynb`](https://github.com/TransientCatalysis/tcat-campaign-coox/blob/main/examples/psu_reproduction.ipynb) | PSU's published fit reproduced from identical inputs — **constants *and* intervals** — on the axially dispersed bed. Milestone M3 is stated against this, and **numbers anybody intends to quote come from here.** |
+Three tools, each a command that prints one artifact id.
 
-**Why four and not one, since it was one until recently.** The monolith was 82
-cells, and a change to any section cost a re-run of all of it: a prose fix in
-the clamp section re-ran ingest, calibration, five fits, a joint fit, two designs
-and a discrimination study — 2.5–3 hours, four times over. The split works
-because the store is **content-addressed**: each notebook re-derives its inputs
-through the same tool calls and gets cache hits, so none hard-codes an id from
-another and each is independently runnable. Notebook 4 takes notebook 3's joint
-fit as a cache hit, measured.
+- **`tcat-spec`** validates the mechanism and gives it an id that covers
+  everything except its prose.
+- **`tcat-ingest --converter csv`** verifies each trace against the checksum in
+  its manifest and copies it into the store. Run it twice and the second call
+  is a cache hit, which is part 1's first claim on real files.
+- **`tcat-fit`** fits every run at its own temperature, on the gradientless
+  (differential) reactor. The first run is the anchor: it also determines the
+  scale between rate per site and outlet fraction, which the other runs hold.
 
-That is worth pausing on, because it is parts 1–2 paying off in a way that was
-not the point at the time. The content-addressed store was built so an artifact
-id would mean one computation. It turns out to be the right **seam between
-documents** as well — and nothing else in the framework exploits that yet.
+Then comes the table this campaign exists for, fitted against true, and three
+things to read off it:
 
-## Four earlier notebooks were retired, for two different reasons
+1. **The fit is good.** R² sits at the level the added noise allows.
+2. **Two combinations are recovered.** The CO adsorption equilibrium constant
+   `K1 = k1/k_1`, and the product of the O2 adsorption constant with the site
+   scale, both come back within a few hundredths of a decade of the values the
+   data was simulated from.
+3. **Almost no individual constant is identifiable, and the tool says so.** It
+   calls at most two of six identifiable in any run. The standard errors on the
+   rest are enormous or infinite, and that is the tool declining to quote a
+   number, not a failure.
 
-Do not skip this. The reasons are the lesson, and they are not interchangeable.
+Point 3 is the one to carry out of the notebook. A fitter that reported six
+tight constants here would be wrong, and on measured data nothing would tell
+you.
 
-Until 2026-09-08 the spoke carried four more builders with no committed output.
-**Three were withheld as unvouched-for**: the axially-dispersed bed, the two
-beds compared with the estimability work, and the simultaneous collocation
-transcription. A committed notebook is read as a result, and those had not
-earned it — the paths were recent, the derivative audit that reworked the solver
-post-dated some of what they contained, and nobody had gone through their
-numbers and stood behind them. That is exactly a `sandbox`/`working` record:
-real work, actively pursued, not yet vouched for by a named human. Publishing
-them anyway, in a repository whose whole argument is that maturity should be
-stated rather than assumed, would have made the framework's own language a lie
-the first time it cost anything. They were retired, not promoted, once
-`psu_reproduction.ipynb` did what they did against a store whose provenance is
-stated (its §3–4 and §6–7), and once the error-controlled solver answered the
-question the third was built for.
+### Notebook 2: reduce, then design
 
-**The fourth was SUPERSEDED, not withheld.** It was the 82-cell monolith the
-four demonstration notebooks were split out of. Its numbers were not doubted;
-its structure was the problem, and its last execution predated its own builder
-by two days — which is precisely the prose-and-numbers drift the claim register
-exists to make impossible, so committing it was not an option either.
+It opens by calling the same `fit` with the same inputs and gets a **cache hit**.
+Neither notebook hard-codes an id from the other; each re-derives its inputs
+through the same tool calls. The content-addressed store was built so an id
+would mean one computation, and it turns out to be the right seam between
+documents as well.
 
-Two words for two situations, and a project that uses one word for both cannot
-tell you which it is in. `tcat-campaign-coox/examples/README.md` names the
-commit each retired notebook is recoverable from; nothing was rewritten out of
-history.
+- **`tcat-reduce`** (method `limit-ladder`) takes the fitted mechanism to its
+  physical limits one at a time: a step becomes quasi-equilibrated, or a species
+  scarce enough to treat as quasi-steady. It scores every move by how much the
+  fit resists it, refits the candidates, and accepts a limit only if the
+  residual stays inside a statistical threshold. On this data the move the fit
+  resists least is equilibrating CO adsorption, and the move it accepts is
+  treating adsorbed oxygen as quasi-steady. Both are true of the model the data
+  came from.
+- **`tcat-design`** ranks candidate PRBS experiments by how much they would
+  tighten what the fit left open. Before ranking anything it sets aside the
+  directions no local design can help: two constants that are one degree of
+  freedom under two names, and constants the fit carried no information about.
 
-Run any of them locally if you are working on that analysis. Start with
-`examples/AXIAL-NOTEBOOK-RUNBOOK.md`, which carries the cache traps and the
-runtimes; several take tens of minutes and one needs a fresh store.
+---
 
 ## Read the caveats too — they are the point
 
-The five committed notebooks are re-executed whenever the stack under them
-changes; all five were re-executed together on 2026-09-08, against one store,
-from one commit, and each prints the sha and version that produced it. The three
-withheld ones are withheld precisely because theirs were not.
+The notebooks state their own limits in their own prose. Three are worth
+following carefully, because each is a habit you will need on your own data.
 
-That distinction is the thing to take away, and the example is worth following
-carefully **because the first version of this page got it wrong.**
+**A refit that fails is recorded, not hidden.** The equilibrated-adsorption
+candidate is the physically expected reduction, and its refit can fail to start:
+from a clean surface, the equilibrated form of this bistable model can settle on
+the oxygen-covered branch. The ladder writes `refit-failed` beside the candidate
+and moves on. The notebook shows the table as it came out and says why.
 
-A derivative audit found the automatic-differentiation Jacobian **270–660% wrong
-on the soft directions** at a real optimum, fabricating linearized half-widths
-two orders of magnitude too tight. This page then said: *the optima were
-unaffected — the primal is exact, so constants and R² stood.* That was true of
-the axial path and **false of the gradientless one**, which is the path most of
-these numbers came from. Its integrator spends a fixed Newton budget per step
-with no convergence loop, and at the constants these campaigns fit it was not
-converging: worst residuals of **9.06 / 3.8e-2 / 1.33 / 8.45 / 5.4e-11** at the
-five temperatures, against an admissibility threshold of 1e-6. Four of five
-published temperatures rested on trajectories that do not solve the model.
+**A design ranking is a direction, not a prescription.** The candidate grid in
+notebook 2 is the tool's built-in prototype table. Its temperatures run well
+above this data's, and this model's conversion there would be far outside the
+differential regime the fit assumes. A real study supplies its own rig table.
+What transfers is the first block of the report: from the fit alone, the tool
+identified which constants are one degree of freedom.
 
-And an unconverged trajectory can fit the data **better** than any solution of
-the equations, so an optimiser that is not told otherwise hunts for one: at
-186 °C the unconverged point's residual sum sat **11.8% below** the converged one
-at the same constants. So the optima moved too. The fix made the Newton budget
-part of the solver's hashed name and made the convergence certificate a **gate**
-rather than a recorded number.
+**The differential reactor is an assumption with a limit.** The catalyst is
+taken to see the feed composition. The data generator refuses any run above 10%
+conversion for exactly that reason, and a study on a real bed has to make the
+same check on its own data before trusting a constant from this reactor model.
 
-Two lessons, and the second is the one this page is an instance of:
+And the habit under all three: **every number the prose states is a registered
+claim.** `S.claim("worst R2 over the six runs", worst_r2, 0.98, 1.0)` records the
+number and the band the sentence above it depends on, and the last cell,
+`S.check_claims()`, fails the notebook if a re-execution moves a number out of
+its band. Prose cannot drift from its numbers without the build saying so. That
+is part 1's argument about staleness, applied to the document you are reading.
 
-- **Never generalise "the primal is exact" from one code path to another.** Read
-  that path's own certificate. The axial bed's golden certificates are 1e-16; the
-  gradientless path had no gate at all until somebody looked.
-- **A document that states its provenance can be corrected; one that does not,
-  cannot.** The claim above was wrong for a month. What made it fixable was that
-  every number under it named the version that produced it — so the blast radius
-  was answerable, which is the entire argument of parts 1–3.
+Both notebooks carry **Maturity: sandbox** in their first cell. A committed,
+executed notebook is not automatically a reviewed one, and the framework's own
+language is only worth something if its examples use it honestly.
 
-The alternative is a directory of notebooks where some numbers are stale and
-nobody can say which. That is the normal state of a computational project, and it
-is what all the apparatus in parts 1–3 exists to avoid.
+---
 
-Three more caveats worth carrying:
+## What changes when the data is measured
 
-- **Every interval this tree reports is conditional**, and until recently no field
-  said so. Each rests on fixed upstream numbers — the calibration stages, the bed
-  geometry, the reconstructed inlet, a borrowed site density. The
-  marginalized-Laplace bracket now measures what that costs: on the real
-  gradientless joint fit, marginalising the MS calibration chain widens intervals
-  by **≤7%**. The axial nuisance set is still unmeasured.
-- **A committed notebook is not automatically a `reviewed` one.**
-  `psu_reproduction.ipynb` is committed at **`working`**, and its opening cell
-  says why: the expensive chain results it reads were minted across five tool
-  versions, and **49 of 69 of them rest on a version carrying an entry in
-  `tcat-index`'s `defects.yml`**. Re-minting is 1–3 h *per temperature*. What
-  survives a version change is the geometry — which constants the data
-  determines, why the two reactor models disagree by decades while agreeing about
-  which directions are flat — which is why those are its numbered findings and a
-  specific rate constant from a specific cell is not. Publishing it at the honest
-  rung beats both alternatives: withholding a document nobody can then read, and
-  implying a rung it has not reached.
-- **`superseded` does not mean deleted.** When these notebooks are re-minted, the
-  old artifacts keep their ids and keep meaning what they meant. Anything that
-  cited them still resolves.
+Everything above stays true. What arrives on top is that **measured data is not
+clean, and the framework's job is to make that visible.** Three things real
+instrument exports turn up, each of which the data standard can express:
+
+**The instrument does not record what you think it records.** For a mass
+spectrometer the canonical layer is **raw ion counts**, not the mole fractions
+the vendor workbook exports. The sensor model between them is a separate,
+versioned calibration artifact applied by a `tcat-calibrate` tool, and it is
+verified by re-deriving the workbook's own numbers to the bit. A tolerance would
+leave room for a wrong cracking fraction to hide; bit-identity does not.
+
+**A recorded number may be a bound and not a measurement.** A channel clamped at
+zero upstream is, once written to a CSV, indistinguishable from a real
+observation, and a least-squares fit treats every clamped point as exact.
+Channels carry a `censoring` block so the record can say so, and whether a clamp
+is applied is a hashed parameter.
+
+**A workbook can declare one number and apply another.** When a parameter cell
+and the formulas disagree, the chain is read from the **formulas**, and the
+declared value is preserved under `declared_unused` for the instrument's owner
+to rule on. It is never silently transcribed.
+
+None of these shows up in synthetic data. That is the limit of this example.
 
 ---
 
@@ -210,26 +205,24 @@ Three more caveats worth carrying:
 
 | | |
 |---|---|
-| **Real data breaks assumptions you did not know you had made** | and the schema's job is to let you say so afterwards |
-| **The canonical layer is further upstream than you think** | counts, not the numbers the vendor software hands you |
-| **A number can be a bound rather than a measurement** | and nothing downstream can tell unless the record says |
-| **Knowing which of your numbers are stale is the deliverable** | not a sign something went wrong |
-| **"Withheld" and "superseded" are different states** | and a project with one word for both cannot tell you which it is in |
+| **A campaign is a record first** | `campaign.json` pins what ran; `check` holds the notebooks to it |
+| **A campaign implements nothing** | its code is one method per tool call |
+| **A good fit is not a set of identifiable constants** | and the fit report is where the difference is stated |
+| **A refusal is a result** | `refit-failed`, an infinite standard error and a pinned direction are the tools doing their job |
+| **Every number in the prose is a claim** | so a re-execution that moves one fails loudly |
 
 ## Where to go from here
 
-- **Learning the tools?** Read the four demonstration notebooks in order —
-  `01_ingest`, `02_solve`, `03_fit`, `04_design`. They are the fast reactor on
-  purpose, so they are about interfaces rather than about rate constants.
-- **Need a number you can quote?** `psu_reproduction.ipynb`, and read its
-  opening cell before its tables.
-- **Working on the CO-oxidation analysis?** `tcat-campaign-coox/README.md`, then
-  `MEETING-2026-09-DISCUSSION.md` for the open questions and the evidence behind
-  each.
+- **Want to run it?** The campaign's README: one install block, then
+  `python examples/build_01_fit.py` and `build_02_design_and_reduce.py`.
+- **Your own data, your own account, any domain?**
+  [`OUTSIDE-USE.md`](../OUTSIDE-USE.md): install, data spoke, tool spoke,
+  campaign, CI, each part ending at a command that says whether you got it
+  right.
 - **Making your own spoke?** Back to [part 3](tutorial_03_make_a_spoke.ipynb), then
-  the template's `START-HERE.md`.
-- **Hit a rule and want to know why it exists?** `STANDARD.md` or `CONTRACT.md`.
-  Every rule states the failure it prevents.
+  the skeleton's `START-HERE.md`.
+- **Hit a rule and want to know why it exists?** `STANDARD.md`, `CONTRACT.md` or
+  `CAMPAIGN.md`. Every rule states the failure it prevents.
 
 ---
 

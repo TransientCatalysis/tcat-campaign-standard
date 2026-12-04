@@ -7,24 +7,31 @@ What this proves, and what it does not
 --------------------------------------
 It uses the REAL machinery -- the real tool contract, the real content-addressed
 store, the real provenance writer, the real chain printer. The three tool BODIES
-are toy stand-ins defined in this file and labelled as such, because the real ones
-are stubs waiting on real instrument data.
+are toy stand-ins defined in this file and labelled as such. The real tools exist
+(`tcat-ingest`, `tcat-calibrate-ms`, `tcat-spec`, `tcat-fit`, each its own spoke);
+the toys are here so this runs in seconds with only the three standards installed.
+For the real tools on synthetic data, end to end, read the example campaign
+`tcat-campaign-synth-coox` (tutorial part 4).
 
 So this demonstrates that the infrastructure works: ids are deterministic,
 re-running recomputes nothing, provenance chains back to raw including the
-calibration, and revising a calibration identifies exactly which downstream
-artifacts went stale. It demonstrates nothing whatsoever about catalysis.
+calibration and the mechanism, and revising a calibration identifies exactly which
+downstream artifacts went stale. It demonstrates nothing whatsoever about catalysis.
 
 The final printout is the deliverable the design was aiming at. If the chain is
 complete and readable, provenance was actually recorded rather than merely
 intended, and any artifact in the store can be explained.
 
-Pipeline, mirroring what the real tools will do::
+Pipeline, in the shape the real tools take::
 
     RAW  = tcat-ingest    --manifest <dataset.json>
+    SPEC = tcat-spec      --spec <model-spec.json>        (seeded here; see _seed_spec)
     CONC = tcat-calibrate --in $RAW --in $CAL --param interpolation=hold_constant
-    FIT  = tcat-fit       --in $CONC --param model=lh-two-site --param method=laplace
+    FIT  = tcat-fit       --in $SPEC --in $CONC --param model=microkinetic --param method=laplace
            tcat-provenance --in $FIT --format tree
+
+`model=microkinetic` names the model FAMILY (a registry value); WHICH mechanism is
+fitted is the model-spec artifact at input 0, a content hash rather than a name.
 """
 
 from __future__ import annotations
@@ -37,8 +44,7 @@ import sys
 import os
 from pathlib import Path
 
-from tcat_tool.sdk.contract import RunContext, Tool
-from tcat_tool.sdk.interpolation import apply_rule
+from tcat_tool.sdk.contract import RunContext, Tool, ToolError
 from tcat_tool.sdk.store import LocalStore
 from tcat_tool.sdk import Ensemble
 
@@ -77,18 +83,58 @@ STANDARD_EXAMPLES = _standard_examples()
 EXAMPLE_VERSION = "0.1.0"
 
 
+#: The example mechanism: a five-step reversible CO-oxidation model-spec from the
+#: data standard's examples. Any microkinetic spec would do; the toy fit reads only
+#: its free-parameter names.
+SPEC_EXAMPLE = "model-spec-co-ox-reversible.json"
+
+
 # ======================================================================
-# TOY BODIES -- stand-ins for the real stubs. Not science.
+# TOY BODIES -- stand-ins for the real tools. Not science.
 # ======================================================================
+
+
+def _calibration_entry(rule: str, entries: list[dict], when: str) -> dict:
+    """The calibration entry in force at `when`, read by an interpolation rule.
+
+    A toy of what `tcat-calibrate-ms` does with a time-indexed calibration, in the
+    two registry values it is called with here. `hold_constant`: the latest entry
+    valid at `when`. `linear`: between two entries, sensitivities blended by time;
+    outside them, the same as `hold_constant`. With a single entry both return it,
+    which is the property that lets one code path serve a fixed calibration.
+    """
+    from datetime import datetime
+
+    def stamp(text: str) -> datetime:
+        return datetime.fromisoformat(text.replace("Z", "+00:00"))
+
+    ordered = sorted(entries, key=lambda e: stamp(e["valid_from"]))
+    target = stamp(when)
+    valid = [e for e in ordered if stamp(e["valid_from"]) <= target]
+    if not valid:
+        raise ToolError(f"calibration entries[].valid_from: no entry is valid at {when}; the first "
+                        f"is valid from {ordered[0]['valid_from']}")
+    lo = valid[-1]
+    later = [e for e in ordered if stamp(e["valid_from"]) > target]
+    if rule == "hold_constant" or not later:
+        return lo
+    if rule != "linear":
+        raise ToolError(f"--param interpolation={rule!r}: this example knows hold_constant and linear")
+    hi = later[0]
+    w = ((target - stamp(lo["valid_from"])).total_seconds()
+         / (stamp(hi["valid_from"]) - stamp(lo["valid_from"])).total_seconds())
+    channels = {name: {**ch, "sensitivity": (1 - w) * ch["sensitivity"] + w * hi["channels"][name]["sensitivity"]}
+                for name, ch in lo["channels"].items() if name in hi["channels"]}
+    return {**lo, "valid_from": when, "channels": channels}
 
 
 def _toy_ingest(ctx: RunContext) -> None:
     """Copy the canonical CSV into the artifact and carry its channel metadata.
 
-    The real tcat-ingest converts an instrument-native file and validates the
-    result. This one takes an already-canonical CSV, because the converters are
-    stubs -- but it does exercise the part that matters here: emitting a canonical
-    artifact with an explicit dataset document beside it.
+    The real tcat-ingest converts an instrument-native file through a named
+    converter and validates the result. This one takes an already-canonical CSV,
+    and exercises the part that matters here: emitting a canonical artifact with
+    an explicit dataset document beside it.
     """
     manifest_path = Path(ctx.args.manifest)
     document = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -114,8 +160,8 @@ def _toy_calibrate(ctx: RunContext) -> None:
     does it too, in the crudest possible way (relative errors in quadrature),
     purely to keep the shape honest.
 
-    Uses the real interpolation code, so the single-entry calibration goes through
-    the general time-indexed path with no special case.
+    Reads the calibration through a time-indexed rule (`_calibration_entry`), so
+    the single-entry calibration goes through the general path with no special case.
     """
     signal_dir = ctx.store.get(ctx.inputs[0])
     calibration_dir = ctx.store.get(ctx.inputs[1])
@@ -125,7 +171,7 @@ def _toy_calibrate(ctx: RunContext) -> None:
 
     rule = ctx.parameters.get("interpolation", "hold_constant")
     when = dataset["time_base"]["t0"]
-    entry = apply_rule(rule, calibration["entries"], when)
+    entry = _calibration_entry(rule, calibration["entries"], when)
     ctx.log(f"  calibration {calibration['calibration_id']} via {rule} at {when}")
 
     channels = entry["channels"]
@@ -177,19 +223,29 @@ def _toy_calibrate(ctx: RunContext) -> None:
 def _toy_fit(ctx: RunContext) -> None:
     """Emit a plausible-shaped uncertainty ensemble. THE NUMBERS ARE MADE UP.
 
-    No solve happens. What this exercises is the ensemble contract: a point
-    estimate plus a sample, in the same shape a real sampler would produce, with
-    `method` and `method_family` set so nobody mistakes one for the other.
+    No solve happens. What this exercises is the input contract the real tcat-fit
+    keeps -- the mechanism as a model-spec artifact at input 0, the concentration
+    trace at input 1 -- and the ensemble contract: a point estimate plus a sample,
+    in the same shape a real sampler would produce, with `method` and
+    `method_family` set so nobody mistakes one for the other. The parameter NAMES
+    are read from the spec, so the ensemble describes the mechanism it claims to.
     """
     import random
 
-    conc_dir = ctx.store.get(ctx.inputs[0])
+    spec_dir = ctx.store.get(ctx.inputs[0])
+    spec = json.loads((spec_dir / "spec.json").read_text(encoding="utf-8"))
+    if spec.get("family") != ctx.parameters.get("model", "microkinetic"):
+        raise ToolError(f"--param model={ctx.parameters.get('model')!r} does not match the spec's "
+                        f"family {spec.get('family')!r}")
+    conc_dir = ctx.store.get(ctx.inputs[1])
     with open(conc_dir / "concentrations.csv", newline="", encoding="utf-8") as fh:
         n_rows = sum(1 for _ in fh) - 1
 
     method = ctx.parameters.get("method", "laplace")
-    names = ["log10_k_ads", "log10_k_des", "log10_k_rxn"]
-    centre = [-3.2, -1.7, 0.4]
+    free = spec["free_parameters"]
+    names = [f"log10_{p['name']}" for p in free]
+    # The middle of each declared box: an arbitrary centre, not an optimum.
+    centre = [round(sum(p["bounds"]) / 2, 2) for p in free]
     # Seeded, so the example is reproducible -- an unseeded ensemble would change
     # the sample file on every run while the artifact id stayed the same, which
     # would break content addressing's central promise.
@@ -199,21 +255,21 @@ def _toy_fit(ctx: RunContext) -> None:
     ensemble = Ensemble(
         method=method,
         parameter_names=names,
-        parameter_units=["log10(1/(Pa s))", "log10(1/s)", "log10(1/s)"],
+        parameter_units=[p["units"] for p in free],
         parameter_transform="log10",
         point_estimate=centre,
         samples=samples,
         identifiability={
-            "identifiable": ["log10_k_rxn"],
-            "unidentifiable": ["log10_k_ads", "log10_k_des"],
+            "identifiable": names[:1],
+            "unidentifiable": names[1:],
             "criterion": "none -- these values are fabricated",
             "notes": "TOY. Present to show the field exists; it is what an "
                      "is stated in terms of.",
         },
         notes=(
-            f"TOY ENSEMBLE from examples/worked_example.py, nominally over {n_rows} "
-            f"rows. point_estimate is an arbitrary centre, not an optimum. "
-            f"No solve was performed."
+            f"TOY ENSEMBLE from examples/worked_example.py for {spec['spec_id']}, "
+            f"nominally over {n_rows} rows. point_estimate is the middle of each "
+            f"declared box, not an optimum. No solve was performed."
         ),
     )
     ensemble.write(ctx.workdir)
@@ -260,11 +316,18 @@ CALIBRATE = Tool(
     notes="TOY BODY from examples/worked_example.py.",
 )
 
+def _fit_name(args, inputs):
+    """Named for the trace it fits (input 1), as the real tool names its fits."""
+    from tcat_tool.sdk.ids import short_name_from
+
+    return short_name_from(inputs[1:], fallback="fit")
+
+
 FIT = Tool(
     spoke="tcat-analysis-example",
     version=EXAMPLE_VERSION,
     name="tcat-fit", prefix="fit", help="toy fit",
-    run=_toy_fit, min_inputs=1,
+    run=_toy_fit, min_inputs=2, max_inputs=2, artifact_name=_fit_name,
     notes="TOY BODY from examples/worked_example.py. The numbers are fabricated.",
 )
 
@@ -319,6 +382,38 @@ def _seed_calibration(store: LocalStore, *, sensitivity_scale: float = 1.0) -> s
                 # because no tool ran. Absence of the digest means exactly that.
                 tool_version=EXAMPLE_VERSION, spoke="tcat-analysis-example",
                 notes="Calibration seeded by examples/worked_example.py.",
+            ),
+            work,
+        )
+        store.put(work, aid, durability="durable")
+    return aid
+
+
+def _seed_spec(store: LocalStore) -> str:
+    """Put the example mechanism into the store as a model-spec artifact.
+
+    The real route is `tcat-spec`, which validates a model-spec document and mints
+    it under a content hash of everything but its prose. Seeded by hand here, like
+    the calibration, so the example needs no tool spoke installed; the record says
+    so and carries no source digest, because no tool ran.
+    """
+    from tcat_tool.sdk import provenance as prov
+    from tcat_tool.sdk.ids import artifact_id
+
+    document = json.loads((STANDARD_EXAMPLES / SPEC_EXAMPLE).read_text(encoding="utf-8"))
+    parameters = {"source": "example", "spec_id": document["spec_id"]}
+    aid = artifact_id(prefix="spec", name=document["spec_id"], tool_name="tcat-spec",
+                      tool_version=EXAMPLE_VERSION, inputs=[], parameters=parameters)
+    if store.exists(aid):
+        return aid
+    with store.staging() as work:
+        (work / "spec.json").write_text(json.dumps(document, indent=2) + "\n", encoding="utf-8")
+        prov.write_record(
+            prov.build_record(
+                artifact_id=aid, tool_name="tcat-spec", inputs=[], parameters=parameters,
+                durability="durable", site=store.site,
+                tool_version=EXAMPLE_VERSION, spoke="tcat-analysis-example",
+                notes="Model-spec seeded by examples/worked_example.py.",
             ),
             work,
         )
@@ -405,13 +500,14 @@ def main(argv: list[str] | None = None) -> int:
 
         banner("2. Run it")
         cal = _seed_calibration(store)
-        print(f"calibration seeded: {cal}", file=sys.stderr)
+        spec = _seed_spec(store)
+        print(f"calibration seeded: {cal}\nmechanism seeded:   {spec}", file=sys.stderr)
 
         raw = _run(INGEST, ["--manifest", manifest, *common])
         assert raw == planned, "--dry-run must predict the real id, or it cannot plan"
         conc = _run(CALIBRATE, ["--in", raw, "--in", cal,
                                 "--param", "interpolation=hold_constant", *common])
-        fit = _run(FIT, ["--in", conc, "--param", "model=lh-two-site",
+        fit = _run(FIT, ["--in", spec, "--in", conc, "--param", "model=microkinetic",
                          "--param", "method=laplace", *common])
 
         banner("3. THE DELIVERABLE: the full chain back to raw")
@@ -421,7 +517,7 @@ def main(argv: list[str] | None = None) -> int:
         raw2 = _run(INGEST, ["--manifest", manifest, *common])
         conc2 = _run(CALIBRATE, ["--in", raw2, "--in", cal,
                                  "--param", "interpolation=hold_constant", *common])
-        fit2 = _run(FIT, ["--in", conc2, "--param", "model=lh-two-site",
+        fit2 = _run(FIT, ["--in", spec, "--in", conc2, "--param", "model=microkinetic",
                           "--param", "method=laplace", *common])
         assert (raw2, conc2, fit2) == (raw, conc, fit)
         print("identical ids, every step a cache hit", file=sys.stderr)
@@ -440,7 +536,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"revised calibration: {revised}", file=sys.stderr)
         conc_r = _run(CALIBRATE, ["--in", raw, "--in", revised,
                                   "--param", "interpolation=hold_constant", *common])
-        fit_r = _run(FIT, ["--in", conc_r, "--param", "model=lh-two-site",
+        fit_r = _run(FIT, ["--in", spec, "--in", conc_r, "--param", "model=microkinetic",
                            "--param", "method=laplace", *common])
         print(f"re-derived: {conc_r}\n            {fit_r}", file=sys.stderr)
 

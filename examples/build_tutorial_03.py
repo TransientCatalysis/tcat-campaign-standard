@@ -47,14 +47,18 @@ We make all three here in a temporary directory so you can watch.
 """)
 
 nb.code("""
-import json, shutil, subprocess, sys, tempfile
+import json, os, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 from tcat_data import spoke, validate
 from tcat_data.spoke_cli import main as tcat_spoke
 
+# Work inside a throwaway directory, with paths relative to it, so what the
+# commands print is the layout rather than this machine's temp path.
+home = Path.cwd()
 scratch = Path(tempfile.mkdtemp(prefix="tutorial-"))
-print("working in", scratch)
+os.chdir(scratch)
+print("working in a temporary directory:", scratch.name)
 
 def tree(root, limit=40):
     paths = sorted(p.relative_to(root) for p in root.rglob("*") if p.is_file() and ".git/" not in str(p))
@@ -96,10 +100,10 @@ answers = {
     "maturity": {"rung": "sandbox"},
     "layout": {"calibration": ["calibrations"]},
 }
-(scratch / "answers.json").write_text(json.dumps(answers, indent=2))
+Path("answers.json").write_text(json.dumps(answers, indent=2))
 
-data_spoke = scratch / "example-prbs-lab"
-rc = tcat_spoke(["init", str(data_spoke), "--kind", "data", "--answers", str(scratch / "answers.json")])
+data_spoke = Path("example-prbs-lab")
+rc = tcat_spoke(["init", str(data_spoke), "--kind", "data", "--answers", "answers.json"])
 print("\\nexit code:", rc)
 """)
 
@@ -209,10 +213,10 @@ nb.code("""
 tool_answers = {**answers, "spoke_id": "example-fitter", "kind": "analysis",
                 "name": "Example fitter -- a second implementation of tcat-fit"}
 tool_answers.pop("granularity"); tool_answers.pop("layout")
-(scratch / "tool-answers.json").write_text(json.dumps(tool_answers))
+Path("tool-answers.json").write_text(json.dumps(tool_answers))
 
-tool_spoke = scratch / "example-fitter"
-rc = tcat_spoke(["init", str(tool_spoke), "--kind", "tool", "--answers", str(scratch / "tool-answers.json")])
+tool_spoke = Path("example-fitter")
+rc = tcat_spoke(["init", str(tool_spoke), "--kind", "tool", "--answers", "tool-answers.json"])
 print("\\nexit code:", rc)
 """)
 
@@ -264,10 +268,10 @@ from tcat_campaign import cli as tcat_campaign
 campaign_answers = {"spoke_id": "example-study", "kind": "campaign",
                     "name": "Does the example fitter reproduce the published constants?",
                     "stewards": answers["stewards"]}
-(scratch / "campaign-answers.json").write_text(json.dumps(campaign_answers))
+Path("campaign-answers.json").write_text(json.dumps(campaign_answers))
 
-campaign = scratch / "example-study"
-rc = tcat_campaign.main(["init", str(campaign), "--answers", str(scratch / "campaign-answers.json")])
+campaign = Path("example-study")
+rc = tcat_campaign.main(["init", str(campaign), "--answers", "campaign-answers.json"])
 print("\\nexit code:", rc)
 """)
 
@@ -282,11 +286,14 @@ print("spokes:     ", json.dumps(record["spokes"], indent=2))
 
 nb.md("""
 The `spokes` entries are the pins, and they are not filled yet — `init` cannot
-know which tools you will install. `tcat-campaign check` says exactly that, and
-nothing else:
+know which tools you will install. A campaign is a git repository (`check` reads
+its committed notebooks through git, and fails outright outside one rather than
+reporting none), so make it one; then `tcat-campaign check` says exactly what is
+missing, and nothing else:
 """)
 
 nb.code("""
+subprocess.run(["git", "init", "-q"], cwd=campaign, check=True)
 rc = tcat_campaign.main(["check", str(campaign)])
 print("\\nexit code:", rc, "-- the record pins nothing yet")
 """)
@@ -307,8 +314,9 @@ draft on `--no-execute`, a claim register) are the ones a real exhibit gets.
 """)
 
 nb.code("""
+os.chdir(home)
 shutil.rmtree(scratch, ignore_errors=True)
-print("cleaned up", scratch)
+print("cleaned up the temporary directory", scratch.name)
 """)
 
 # ======================================================================
@@ -482,8 +490,8 @@ with green CI, and you will not type a line of code.
 
 ```bash
 pip install "git+https://github.com/TransientCatalysis/tcat-data-standard.git"
-pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git"       # private: ask for access
-pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git"   # private: ask for access
+pip install "git+https://github.com/TransientCatalysis/tcat-tool-standard.git"
+pip install "git+https://github.com/TransientCatalysis/tcat-campaign-standard.git"
 
 tcat-spoke init --kind data     my-lab-data       # measurements
 tcat-spoke init --kind tool     tcat-mymethod     # one CLI implementing a declared tool
@@ -500,9 +508,9 @@ can no longer see what is missing from it.
 
 ## Next
 
-**[Part 4](tutorial_04_the_real_thing.md)** — the same pipeline on 26 real PSU
-CO-oxidation runs, in the first campaign, and what changes when the data is not
-synthetic.
+**[Part 4](tutorial_04_the_real_thing.md)** — the real tools in a whole campaign,
+the worked example `tcat-campaign-synth-coox`, and what changes when the data is
+measured.
 
 ---
 

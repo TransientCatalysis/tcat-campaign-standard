@@ -115,14 +115,18 @@ def pinned_identities(notebook: Path, record: dict) -> list[dict]:
 
 
 def hold(root: Path, notebook: str, reason: str, *, date: str | None = None) -> dict:
-    from .cli import committed_notebooks, notebook_problems
+    from .cli import NotebookListingError, committed_notebooks, notebook_problems
 
     record = rec.load(root)
     if is_frozen(record):
         raise LifecycleError("the campaign is frozen; every notebook in it is already held at the pins")
     path = (Path(root) / notebook).resolve()
     rel = path.relative_to(Path(root).resolve()).as_posix()
-    if path not in {p.resolve() for p in committed_notebooks(Path(root))}:
+    try:
+        listed = committed_notebooks(Path(root))
+    except NotebookListingError as exc:
+        raise LifecycleError(str(exc)) from None
+    if path not in {p.resolve() for p in listed}:
         raise LifecycleError(f"{rel} is not a committed notebook; commit the executed exhibit first")
     tools = pinned_identities(path, record)
     if not tools:
@@ -226,6 +230,27 @@ def _on_origin_main(repo: Path, commit: str) -> bool:
         return False
 
 
+def source_is_dirty(repo: Path) -> bool:
+    """Uncommitted changes to a package's source: a modified tracked file under
+    `src/` or `pyproject.toml`, or an UNTRACKED `*.py` under `src/`.
+
+    The untracked case counts because a new module a package imports is code that
+    ran and that no commit holds; a lock naming the commit could not reinstall it.
+    Other untracked files (scratch notes, data) do not change what the package runs.
+    The same rule as the tool SDK's `git_sha`.
+    """
+    out = subprocess.run(["git", "-C", str(repo), "status", "--porcelain", "--untracked-files=all",
+                          "--", "src", "pyproject.toml"], capture_output=True, text=True, check=True).stdout
+    for line in out.splitlines():
+        if not line.strip():
+            continue
+        if not line.startswith("??"):
+            return True
+        if line[3:].strip().strip('"').endswith(".py"):
+            return True
+    return False
+
+
 def tree_commit(repo: Path, name: str) -> str:
     """The commit an EDITABLE package's working tree is at, if anyone else can install it.
 
@@ -235,8 +260,7 @@ def tree_commit(repo: Path, name: str) -> str:
     with its libraries' and the index records only the former. CI re-verifies the
     pins after installing the lock, so a wrong commit fails there, loudly.
     """
-    dirty = _git(repo, "status", "--porcelain", "--untracked-files=no", "--", "src", "pyproject.toml")
-    if dirty:
+    if source_is_dirty(repo):
         raise LifecycleError(f"{name}: {repo} has uncommitted changes to its source; freeze from a clean tree")
     head = _git(repo, "rev-parse", "HEAD")
     if not _on_origin_main(repo, head):
@@ -361,8 +385,14 @@ def write_lock(root: Path, record: dict) -> str:
 # ------------------------------------------------------------ freeze / unfreeze
 
 def freeze(root: Path, reason: str, *, status: str = "complete", by: str | None = None,
-           date: str | None = None) -> dict:
-    """Freeze a campaign that is consistent with its pins right now."""
+           date: str | None = None, store: str | None = None) -> dict:
+    """Freeze a campaign that is consistent with its pins right now.
+
+    With `store`, the record's artifacts and their lineage are audited against the
+    pins first (the same audit `tcat-campaign check --store` runs), so a campaign
+    whose notebooks match the pins while its refs point at superseded work is
+    refused. Without one that audit cannot run; the CLI says so on stderr.
+    """
     from .cli import check
 
     record = rec.load(root)
@@ -374,7 +404,7 @@ def freeze(root: Path, reason: str, *, status: str = "complete", by: str | None 
     if holds(record):
         raise LifecycleError("release every held notebook first (re-executing it on the pins): a frozen "
                              "campaign has ONE toolchain, so a hold inside it would be a second")
-    problems = check(Path(root))
+    problems = check(Path(root), store=store)
     if problems:
         raise LifecycleError("freeze only a campaign that passes `tcat-campaign check` on its pins:\n  "
                              + "\n  ".join(problems))
@@ -426,10 +456,23 @@ def frozen_diff_problems(root: Path, base: str = "HEAD^1") -> list[str]:
     freezes it and the PR that unfreezes it both change the science legitimately,
     and both are visible in review as a change to `freeze`.
     """
+    # Two different reasons `git show` can fail, with opposite answers. A base that
+    # does not resolve (a shallow clone, a typo, no parent commit) means nothing was
+    # compared, which must FAIL: it used to read as "no frozen-campaign problems".
+    # A record absent at a base that does resolve means the campaign did not exist
+    # there, so it was not frozen there, and there is nothing to enforce.
+    resolved = subprocess.run(["git", "-C", str(root), "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}"],
+                              capture_output=True, text=True)
+    if resolved.returncode != 0:
+        return [f"--base {base}: does not resolve to a commit in {Path(root).name}, so the change could not be "
+                "compared with it (a shallow checkout needs `fetch-depth: 2` or more)"]
+    shown = subprocess.run(["git", "-C", str(root), "show", f"{base}:{rec.RECORD}"], capture_output=True, text=True)
+    if shown.returncode != 0:
+        return []                      # no record at the base: not frozen there
     try:
-        before = json.loads(_git(Path(root), "show", f"{base}:{rec.RECORD}"))
-    except (subprocess.CalledProcessError, json.JSONDecodeError):
-        return []
+        before = json.loads(shown.stdout)
+    except json.JSONDecodeError as exc:
+        return [f"{rec.RECORD} at {base}: is not valid JSON ({exc}), so whether it was frozen there is unknown"]
     after = rec.load(root)
     if not (is_frozen(before) and is_frozen(after)):
         return []
