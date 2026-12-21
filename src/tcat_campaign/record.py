@@ -7,7 +7,9 @@ this study" is answerable from the record, and `tcat-campaign check` fails when
 the installed toolchain is not the pinned one. The pin's `name` is the
 repository, which for a canonical tool implementation is also its command
 (`tcat-fit`, `tcat-calibrate-ms`); a library pin names its repository
-(`tcat-kinetics`) and is checked against the installed package.
+(`tcat-kinetics`) and is checked against the installed package, imported as the
+pin's `import` when it has one (`discopt.doe`) and as the name with '-' -> '_'
+otherwise.
 """
 
 from __future__ import annotations
@@ -75,7 +77,16 @@ def tool_identity(command: str) -> str | None:
     return command_identity(resolved)
 
 
-def library_identity(package: str) -> str | None:
+def library_identity(package: str, distribution: str | None = None) -> str | None:
+    """`<version>+<digest8>` of an installed package, by IMPORT name (`tcat_kinetics`,
+    `discopt.doe`), or None when it is not importable.
+
+    The version is the package's own `__version__` literal when it declares one
+    (every tcat package does). A plugin installed as a namespace subpackage often
+    does not -- discopt.doe and discopt.mkm read theirs from the distribution
+    metadata at import time -- so `distribution` names the installed distribution
+    to ask instead; without it such a package would pin as 'unknown', which no
+    schema accepts and no later install can match."""
     from tcat_data.spoke import normalised_source_digest, package_version
     from tcat_tool.sdk.identity import package_dir
 
@@ -83,12 +94,41 @@ def library_identity(package: str) -> str | None:
         where = package_dir(package)
     except LookupError:
         return None
-    return f"{package_version(where) or 'unknown'}+{normalised_source_digest(where)[0][:8]}"
+    version = package_version(where) or _distribution_version(distribution) or "unknown"
+    return f"{version}+{normalised_source_digest(where)[0][:8]}"
+
+
+def _distribution_version(distribution: str | None) -> str | None:
+    from importlib.metadata import PackageNotFoundError, version
+
+    if not distribution:
+        return None
+    try:
+        return version(distribution)
+    except PackageNotFoundError:
+        return None
+
+
+def import_name(pin: dict) -> str:
+    """The Python import name a library pin is checked against.
+
+    The pin's own `import` (schema 0.11.0) when it has one: a plugin installed as
+    a namespace subpackage (discopt-doe is `discopt.doe`) has an import name that
+    no rewriting of its repository name produces. Otherwise the name with '-' ->
+    '_', which is every tcat library."""
+    return pin.get("import") or pin["name"].replace("-", "_")
+
+
+def split_identity(identity: str) -> tuple[str, str]:
+    """`<version>+<digest>` -> (version, digest). Splits on the LAST '+', because
+    the digest never carries one and a PEP 440 version with a local label does."""
+    version, _, digest = identity.rpartition("+")
+    return version, digest
 
 
 def installed_identity(pin: dict) -> str | None:
     if pin.get("kind") == "library":
-        return library_identity(pin["name"].replace("-", "_"))
+        return library_identity(import_name(pin), distribution=pin["name"])
     if pin.get("kind", "tool") == "tool":
         return tool_identity(pin["name"])
     return None  # a data spoke pins nothing checkable here
@@ -108,7 +148,7 @@ def pin_problems(record: dict) -> list[str]:
             problems.append(f"{pin['name']}: pinned {want}, not installed (or does not answer --version)")
         elif not pin.get("digest"):
             problems.append(f"{pin['name']}: pinned without a digest; installed {have}. Run `tcat-campaign pin`.")
-        elif have.split("+")[0] != pin.get("version") or not have.split("+")[1].startswith(pin["digest"][:8]):
+        elif split_identity(have)[0] != pin.get("version") or not split_identity(have)[1].startswith(pin["digest"][:8]):
             problems.append(f"{pin['name']}: pinned {want}, installed {have}")
     return problems
 
@@ -122,7 +162,9 @@ def current_pins(record: dict) -> list[dict]:
         have = installed_identity(pin)
         if have is None:
             raise LookupError(f"{pin['name']} is not installed; cannot pin it")
-        version, digest = have.split("+")
+        version, digest = split_identity(have)
+        # Rewrites version and digest only: everything else the pin says -- its
+        # kind, its `import`, its notes -- is the record's, not the install's.
         out.append({**pin, "version": version, "digest": digest})
     return out
 
