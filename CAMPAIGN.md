@@ -1,9 +1,9 @@
 # The campaign standard
 
-<!-- VERSION: 0.3.0 -->
+<!-- VERSION: 0.6.0 -->
 
-**Standards version:** 0.3.0 · depends on `tcat-tool-standard` ≥ 0.5 (contract 0.2.0) and
-`tcat-data-standard` ≥ 0.5 (schema 0.3.0). Normative; `tcat_campaign` implements it and
+**Standards version:** 0.6.0 · depends on `tcat-tool-standard` ≥ 0.7 and
+`tcat-data-standard` ≥ 0.15 (schema 0.11.0). Normative; `tcat_campaign` implements it and
 `tcat-campaign check` enforces what can be enforced.
 
 ## 1. What a campaign is
@@ -32,9 +32,22 @@ is an object pins an identity the study ran with,
 command, and `tcat-campaign check` asks `<name> --version` and requires `<version>+<digest8>` to
 match. A pin's `name` must match `^[a-z][a-z0-9-]*$` and is run only as `shutil.which` resolves
 it on `PATH`, so a record can never make `check` execute a file by path. A `library` pin is checked
-against the installed package. A data spoke is named as a
-bare string; it has no version to pin. `tcat-campaign pin` rewrites the pins from the installed
-toolchain -- run it, and commit the record, in the same commit as any change to what the
+against the installed package, imported as its name with `-` replaced by `_`. A library need not be
+ours (schema ≥ 0.11.0): its `version` may be a canonical PEP 440 version, and a plugin that installs
+as a namespace subpackage names its import,
+
+```json
+{ "name": "discopt-doe", "kind": "library", "version": "0.4.0", "digest": "1a2b3c4d", "import": "discopt.doe" }
+```
+
+Its version is the package's `__version__` literal when it has one, otherwise the installed
+distribution's (the pin's `name`). Two consequences of the namespace layout, stated so nobody
+mistakes them for drift: checking `discopt.doe` imports `discopt` (Python cannot locate a
+subpackage without its parent), and a pin on the parent `discopt` digests its whole directory,
+plugins installed into it included -- so upgrading a plugin moves the parent's digest too. A data
+spoke is named as a
+bare string; it has no version to pin. `tcat-campaign pin` rewrites the pins' versions and digests from the installed
+toolchain, keeping everything else a pin says (its `import`, its notes) -- run it, and commit the record, in the same commit as any change to what the
 campaign installs. **A record that pins some tools and not others is incomplete, and `check`
 says so**; a study whose record pins nothing cannot say which code produced it.
 

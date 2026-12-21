@@ -109,7 +109,7 @@ def pinned_identities(notebook: Path, record: dict) -> list[dict]:
         if len(seen) > 1:
             raise LifecycleError(f"{notebook.name} ran {pin['name']} at {seen}; re-execute it on one "
                                  "toolchain before holding it")
-        version, digest = seen[0].split("+")
+        version, digest = rec.split_identity(seen[0])
         tools.append({"name": pin["name"], "version": version, "digest": digest})
     return tools
 
